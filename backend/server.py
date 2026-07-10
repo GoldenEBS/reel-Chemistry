@@ -1474,7 +1474,7 @@ async def verify_photo(payload: Dict[str, Any], current: User = Depends(get_curr
     if not image_data:
         raise HTTPException(status_code=400, detail="image_base64 is required")
 
-    gemini_key = os.environ.get("GEMINI_API_KEY", "")
+    gemini_key = os.environ.get("EMERGENT_LLM_KEY", "")
     if not gemini_key:
         raise HTTPException(status_code=500, detail="Photo verification is not configured")
 

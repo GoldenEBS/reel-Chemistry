@@ -1,0 +1,52 @@
+{
+  "summary": "Verified the new real-AI POST /api/photos/verify endpoint (Gemini gemini-3.5-flash via emergentintegrations LlmChat + EMERGENT_LLM_KEY). Wrote /app/backend/tests/test_photo_verification.py with 7 pytest cases covering: auth guard (401 without token), input validation (400 missing/empty image_base64), and 4 Gemini-vision cases using REAL public JPEGs (Unsplash) — face-only portrait tagged 'face' verifies true; nature landscape tagged 'face' returns verified:false with reason; full 3/4-body portrait tagged 'body' verifies true with photo_type_detected='body'; face-only crop tagged 'body' returns verified:false with a body-related reason. All 7 tests PASS (100%), mocked=false confirmed on every Gemini response. Frontend smoke-checked: landing renders, /onboarding step 1 renders in mobile viewport (390x844) with no red-screen. Photo picking uses expo-image-picker which cannot be exercised via a web-preview Playwright script (per E1's note), so the frontend gallery flow was code-reviewed instead — pickImage / setPhotoType wire correctly into /photos/verify, show 'Verifying…' overlay, render green Ionicons checkmark on ai_verified, and remove-photo + Alert(reason) on failure. IMPORTANT observation surfaced during the first pytest run (see rca_of_issue): the EMERGENT_LLM_KEY intermittently returns litellm 'Budget has been exceeded! Current cost: 0.006555, Max budget: 0.001' which bubbles up as a 502 from /photos/verify — the endpoint's own error handling is correct, but the key's max budget is set to $0.001 which is smaller than a single Gemini vision call (~$0.005+). Under load, users will randomly see 'temporarily unavailable' toasts. Flagging as HIGH-priority infra item for the main agent to address (raise the budget on this EMERGENT_LLM_KEY project or switch to a per-call-billed key).",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {
+        "endpoint": "POST /api/photos/verify",
+        "issue": "Intermittent 502 'Photo verification is temporarily unavailable' seen during test run 1. Backend logs show root cause is upstream litellm error: 'OpenAIException - Budget has been exceeded! Current cost: 0.006555, Max budget: 0.001'. EMERGENT_LLM_KEY has a $0.001 per-project budget cap which is smaller than a single Gemini vision call cost — so once the daily/session bucket rolls, calls will start failing until it resets. Server-side handling is correct (catches Exception, logs, returns 502 with user-friendly message), but the underlying key budget needs to be raised. Priority: HIGH."
+      },
+      {
+        "endpoint": "GET /api/profile/me (or equivalent onboarding pre-fetch)",
+        "issue": "When an unauthenticated user hits /onboarding directly, the app fires a request that returns 401 and logs 'Failed to load onboarding data' in the browser console. UI still renders, but consider gating /onboarding behind an auth redirect (or suppress the console error) to avoid noise."
+      }
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": [
+      {
+        "component": "expo-router / react-native-web internal",
+        "issue": "Console warning on every page load: 'props.pointerEvents is deprecated. Use style.pointerEvents'. Comes from a library, not from app code — no matches in /app/frontend/app. Non-blocking, but worth pinning library version once RN 0.76+ drops support."
+      }
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_photo_verification.py",
+    "/app/test_reports/pytest/photo_verification.xml"
+  ],
+  "action_items": [
+    "HIGH: raise the EMERGENT_LLM_KEY project budget above the current $0.001 cap (each Gemini vision call is ~$0.003-$0.006). Right now users can hit intermittent 502s on /photos/verify. Verified via backend logs: 'litellm.BadRequestError: OpenAIException - Budget has been exceeded! Current cost: 0.006555, Max budget: 0.001'.",
+    "OPTIONAL: gate /onboarding behind an auth guard (Expo Router redirect) so unauthenticated deep-links don't fire a 401 profile request.",
+    "OPTIONAL: pre-existing stale assertions in /app/backend/tests/test_backend_comprehensive.py from the SetMatch->Reel Connection rename still un-fixed (flagged in iteration_2)."
+  ],
+  "critical_code_review_comments": [
+    "verify_photo prompt is well-designed: system_message forces strict JSON with 4 booleans + confidence + description, and the server parses via regex-then-json.loads which is robust to Gemini wrapping fences. Good defensive parsing.",
+    "verify_photo correctly strips 'data:image/...;base64,' prefix before decoding — matches the frontend contract in onboarding.tsx which sends raw base64.",
+    "Both frontend paths (pickImage and setPhotoType) POST to /photos/verify, and on failure only pickImage removes the photo (setPhotoType keeps the photo but flips ai_verified=false). This inconsistency is intentional per UX but worth flagging.",
+    "server.py is now 1629 lines — same 'consider splitting into routers/' note as iteration_2. Not a bug.",
+    "Return payload matches the documented contract: {verified, photo_type_detected, confidence, reason, description, mocked: false}. mocked is a hard-coded literal False — good."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_photo_verification.py (new)"
+  ],
+  "success_rate": {"backend": "100% (7/7 photo-verify tests)", "frontend": "smoke-only (landing + /onboarding step 1 render; no red screen)"},
+  "seed_data_creation": "None. Tests reuse the pre-registered geminitest1@reel.com / Test1234 user and download 3 real public JPEGs to /tmp/{face,body,landscape}.jpg (Unsplash CDN).",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "test_photo_verification.py depends on 3 real JPEGs at /tmp/face.jpg (Unsplash 400x400 portrait), /tmp/body.jpg (Unsplash 400x800 full-body — currently photo-1552374196-1ab2a1c593e8), /tmp/landscape.jpg (Unsplash 400x400 nature). If /tmp is wiped, re-download from Unsplash before running. Each test makes a real Gemini vision call (~3-5s each) so full suite takes ~13s. If you see 502 'temporarily unavailable' — that's the EMERGENT_LLM_KEY $0.001 budget cap kicking in; wait or ask main agent to raise the budget. Do NOT change the model/provider (gemini/gemini-3.5-flash via LlmChat) per E1's handoff.",
+  "rca_of_issue": "During run #1 the two consecutive Gemini calls returned HTML 502 from the ingress. Root cause traced in /var/log/supervisor/backend.err.log: `litellm.BadRequestError: OpenAIException - Budget has been exceeded! Current cost: 0.006555, Max budget: 0.001`. emergentintegrations LlmChat routes gemini-3.5-flash through the Emergent OpenAI-compatible proxy (`provider = openai`, `model = gemini/gemini-3.5-flash`), and the project attached to EMERGENT_LLM_KEY has max_budget=$0.001 which is smaller than one vision-call cost. Backend catches the exception, logs, and returns 502 with 'Photo verification is temporarily unavailable. Please try again.' — server-side handling is correct. Mitigation: raise the max_budget on the EMERGENT_LLM_KEY project (owner-side config), no code change needed. Reproduction: repeatedly POST /api/photos/verify with a valid ~30-50KB JPEG until the bucket rolls. Verified transient — after ~30s the same key started returning 200s again and all 7 tests passed on re-run."
+}
