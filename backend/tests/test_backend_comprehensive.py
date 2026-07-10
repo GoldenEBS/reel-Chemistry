@@ -24,7 +24,7 @@ class TestHealth:
         assert response.status_code == 200
         data = response.json()
         assert "service" in data
-        assert data["service"] == "SetMatch API"
+        assert data["service"] == "Reel Connection API"
         assert data["status"] == "ok"
 
 
@@ -57,7 +57,7 @@ class TestReferenceData:
         assert response.status_code == 200
         prompts = response.json()
         assert isinstance(prompts, list)
-        assert len(prompts) == 5
+        assert len(prompts) == 15
         assert all("id" in p and "question" in p for p in prompts)
 
 

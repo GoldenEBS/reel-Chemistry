@@ -30,7 +30,15 @@ app = FastAPI(title="Reel Connection API")
 api_router = APIRouter(prefix="/api")
 
 # Rate limiting (keyed by client IP) — protects auth endpoints from brute force
-limiter = Limiter(key_func=get_remote_address)
+def _client_ip(request: Request) -> str:
+    # Behind the ingress proxy, the real client IP is in X-Forwarded-For.
+    forwarded = request.headers.get("X-Forwarded-For")
+    if forwarded:
+        return forwarded.split(",")[0].strip()
+    return get_remote_address(request)
+
+
+limiter = Limiter(key_func=_client_ip)
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
