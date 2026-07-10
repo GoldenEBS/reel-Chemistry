@@ -1160,7 +1160,7 @@ async def get_matches(current: User = Depends(get_current_user)):
     other_ids = [m["user2_id"] if m["user1_id"] == current.user_id else m["user1_id"] for m in matches]
     profile_docs = await db.profiles.find(
         {"user_id": {"$in": other_ids}},
-        {"_id": 0, "user_id": 1, "name": 1, "age": 1, "photos": 1, "roles": 1}
+        {"_id": 0, "user_id": 1, "name": 1, "age": 1, "photos": 1, "roles": 1, "connection_intent": 1}
     ).to_list(len(other_ids))
     profile_by_id = {p["user_id"]: p for p in profile_docs}
 

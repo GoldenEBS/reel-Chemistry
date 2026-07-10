@@ -1,7 +1,16 @@
 # Reel Connection - Product Requirements Document
 
 ## Overview
-**Reel Connection** (formerly SetMatch) is a niche dating platform for media production professionals and entertainment creatives. Users match on creative profession, lifestyle, and relationship intent — not just photos & proximity.
+**Reel Connection** (formerly SetMatch) is a niche dating platform for media production professionals and entertainment creatives. Users match on creative profession, lifestyle, and connection intent — not just photos & proximity.
+
+## Connection Intent Tag System (replaced legacy relationship_intent — June 2026)
+- `connection_intent` (single, required at onboarding step 1 of 8 "What brings you here?"): dating "Here to Date" #E85D75 · friends "Here for Friends" #4A90D9 · collaborate "Here to Collaborate" #F5A623 · open "Open to Everything" #7B61FF
+- `dating_seriousness` (multi-select: Long-term/Short-term/Casual/Figuring it out) — only shown/stored when intent is dating or open; auto-cleared otherwise
+- Displayed as colored badge (IntentBadge component) on: own profile (Me hero), Discover cards, match rows, chat header, user profile Lifestyle section
+- Changeable anytime from Me tab → confirmation dialog required; `PATCH /api/profile/intent` needs `confirmed: true` when changing an already-set intent (409 otherwise); first-time set needs no confirmation
+- Discover filters: primary `connection_intent` + secondary `dating_seriousness` (csv, shown only for dating/open)
+- `relationship_intent` fully removed; startup migration maps legacy docs → connection_intent="dating" + seriousness
+- Frontend source of truth: `/app/frontend/src/intents.ts`; tests: `/app/backend/tests/test_connection_intent.py` (12 passing)
 
 ## Branding Language (core vocab)
 - **The Agency** — the discovery feed
