@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
+  ActivityIndicator,
   Alert,
   Image,
   KeyboardAvoidingView,
@@ -66,6 +67,7 @@ export default function Onboarding() {
   const [roles, setRoles] = useState<string[]>([]);
   const [industries, setIndustries] = useState<string[]>([]);
   const [photos, setPhotos] = useState<Photo[]>([]);
+  const [verifyingIds, setVerifyingIds] = useState<string[]>([]);
   const [promptAnswers, setPromptAnswers] = useState<Record<string, string>>({});
 
   const [rolesList, setRolesList] = useState<{ id: string; name: string }[]>([]);
@@ -145,17 +147,43 @@ export default function Onboarding() {
       : "other";
     const newPhoto: Photo = { id: `p_${Date.now()}`, data, order: photos.length, photo_type: defaultType, ai_verified: false };
     setPhotos((cur) => [...cur, newPhoto]);
-    // Fire MOCKED AI verification (non-blocking)
+    // Gemini AI verification — photos that fail are removed with a reason
+    setVerifyingIds((cur) => [...cur, newPhoto.id]);
     try {
-      const { data: ver } = await api.post("/photos/verify", { photo_type: defaultType });
+      const { data: ver } = await api.post("/photos/verify", { photo_type: defaultType, image_base64: data });
       if (ver?.verified) {
         setPhotos((cur) => cur.map((p) => (p.id === newPhoto.id ? { ...p, ai_verified: true } : p)));
+      } else {
+        setPhotos((cur) => cur.filter((p) => p.id !== newPhoto.id).map((p, i) => ({ ...p, order: i })));
+        Alert.alert("Photo not verified", ver?.reason || "This photo didn't pass verification. Try a different one.");
       }
-    } catch {}
+    } catch {
+      // Verification service unavailable — keep the photo unverified rather than blocking the user
+    } finally {
+      setVerifyingIds((cur) => cur.filter((x) => x !== newPhoto.id));
+    }
   };
 
-  const setPhotoType = (id: string, type: "face" | "body" | "other") => {
+  const setPhotoType = async (id: string, type: "face" | "body" | "other") => {
+    const photo = photos.find((p) => p.id === id);
+    if (!photo || photo.photo_type === type) return;
+    const prevType = photo.photo_type;
     setPhotos((cur) => cur.map((p) => (p.id === id ? { ...p, photo_type: type, ai_verified: false } : p)));
+    // Re-verify against the new tag; revert if it fails
+    setVerifyingIds((cur) => [...cur, id]);
+    try {
+      const { data: ver } = await api.post("/photos/verify", { photo_type: type, image_base64: photo.data });
+      if (ver?.verified) {
+        setPhotos((cur) => cur.map((p) => (p.id === id ? { ...p, ai_verified: true } : p)));
+      } else {
+        setPhotos((cur) => cur.map((p) => (p.id === id ? { ...p, photo_type: prevType } : p)));
+        Alert.alert("Photo not verified", ver?.reason || `This photo doesn't work as a ${type} photo.`);
+      }
+    } catch {
+      // Service unavailable — keep the new tag, unverified
+    } finally {
+      setVerifyingIds((cur) => cur.filter((x) => x !== id));
+    }
   };
 
   const removePhoto = (id: string) => {
@@ -393,6 +421,17 @@ export default function Onboarding() {
                 {photos.map((p) => (
                   <View key={p.id} style={styles.photoCell}>
                     <Image source={{ uri: p.data }} style={styles.photoImg} />
+                    {verifyingIds.includes(p.id) && (
+                      <View style={styles.photoVerifyOverlay}>
+                        <ActivityIndicator color={colors.accent} />
+                        <Text style={styles.photoVerifyText}>Verifying…</Text>
+                      </View>
+                    )}
+                    {p.ai_verified && !verifyingIds.includes(p.id) && (
+                      <View style={styles.photoVerifiedBadge}>
+                        <Ionicons name="checkmark-circle" size={18} color="#4ADE80" />
+                      </View>
+                    )}
                     <TouchableOpacity
                       testID={`ob-photo-remove-${p.id}`}
                       onPress={() => removePhoto(p.id)}
@@ -429,7 +468,7 @@ export default function Onboarding() {
               </View>
               <Text style={styles.hint}>
                 Minimum: 1 face selfie + 1 full or 3/4 body shot · up to {MAX_PHOTOS} total.
-                {"\n"}AI verification is MOCKED for now — real face/body detection coming soon.
+                {"\n"}Photos are AI-verified — face photos must clearly show your face, body photos need a 3/4+ body shot.
               </Text>
             </StepWrapper>
           )}
@@ -640,6 +679,25 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   photoAddText: { color: colors.textMuted, fontSize: 12 },
+  photoVerifyOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: "rgba(0,0,0,0.55)",
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 12,
+  },
+  photoVerifyText: {
+    color: colors.textPrimary,
+    fontSize: 11,
+    marginTop: 6,
+  },
+  photoVerifiedBadge: {
+    position: "absolute",
+    top: 6,
+    left: 6,
+    backgroundColor: "rgba(0,0,0,0.6)",
+    borderRadius: 10,
+  },
   photoRemove: {
     position: "absolute",
     top: 6,
