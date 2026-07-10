@@ -64,6 +64,9 @@ Live in 6 states (state-level restriction). City is free-text inside the state.
 - `/api/callsheet/buy-slot` — adds slot without real payment processing. Response includes `"MOCKED"` note. Real payments (tiers + in-app purchase) to come.
 - Sponsor venue in `suggest-venue` response — currently `null`; partnership pipeline pending.
 
+## AI Integrations (LIVE)
+- `POST /api/photos/verify` — REAL Gemini Vision verification (gemini-3.5-flash via EMERGENT_LLM_KEY / emergentintegrations). Face photos must clearly show a human face; body photos need 3/4+ body; non-human images rejected with reason. Frontend (onboarding gallery step) shows "Verifying…" overlay, green check badge on pass, removes photo + Alert(reason) on fail; type re-tag triggers re-verify with revert on fail. NOTE: user's own GEMINI_API_KEY (in backend/.env) is dead — Google 403 "project denied access" — do not switch back to it.
+
 ## Known Limitations / Pending UI
 - ⚠ Icebreaker selector UI in onboarding — backend ready, UI not yet added
 - ⚠ Voice tag recorder UI — field exists in profile; record button/player not yet added
