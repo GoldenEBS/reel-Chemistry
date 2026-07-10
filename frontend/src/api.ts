@@ -49,7 +49,8 @@ export type Profile = {
   state?: string;
   location?: string;
   bio?: string;
-  relationship_intent?: string;
+  connection_intent?: string;
+  dating_seriousness?: string[];
   work_style?: string;
   travel_frequency?: string;
   currently_working_on?: string;
@@ -73,6 +74,7 @@ export type MatchSummary = {
     age?: number;
     photos: { id: string; url?: string; data?: string; order: number }[];
     roles: string[];
+    connection_intent?: string;
   };
   last_message?: {
     id: string;

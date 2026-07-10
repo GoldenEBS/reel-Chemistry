@@ -16,6 +16,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { formatDistanceToNow } from "date-fns";
 import { api, Message, MatchSummary } from "../../src/api";
+import IntentBadge from "../../src/components/IntentBadge";
 import { useAuth } from "../../src/auth";
 import { colors, radius, spacing, typography } from "../../src/theme";
 
@@ -113,7 +114,10 @@ export default function ChatScreen() {
                 <View style={[styles.headerAvatar, { backgroundColor: colors.surface }]} />
               )}
               <View>
-                <Text style={{ ...typography.bodyLarge, fontWeight: "600" }}>{other.name}</Text>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                  <Text style={{ ...typography.bodyLarge, fontWeight: "600" }}>{other.name}</Text>
+                  <IntentBadge intent={other.connection_intent} />
+                </View>
                 <Text style={{ color: colors.textMuted, fontSize: 12 }}>
                   {(other.roles || []).slice(0, 2).join(" · ")}
                 </Text>

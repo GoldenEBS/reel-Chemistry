@@ -94,7 +94,8 @@ class Profile(BaseModel):
     city: Optional[str] = None
     state: Optional[str] = None
     bio: Optional[str] = None
-    relationship_intent: Optional[str] = None
+    connection_intent: Optional[str] = None  # dating | friends | collaborate | open
+    dating_seriousness: List[str] = []  # only used when connection_intent is dating/open
     work_style: Optional[str] = None
     travel_frequency: Optional[str] = None
     currently_working_on: Optional[str] = None
@@ -121,8 +122,9 @@ class ProfileUpdateRequest(BaseModel):
     city: Optional[str] = None
     state: Optional[str] = None
     bio: Optional[str] = None
-    relationship_intent: Optional[str] = None
-    work_style: Optional[str] = None
+    connection_intent: Optional[str] = None
+    dating_seriousness: Optional[List[str]] = None
+    work_style: Optional[List[str]] = None
     travel_frequency: Optional[str] = None
     currently_working_on: Optional[str] = None
     portfolio_url: Optional[str] = None
@@ -137,6 +139,12 @@ class ProfileUpdateRequest(BaseModel):
 
 class LikeRequest(BaseModel):
     liked_user_id: str
+
+
+class IntentUpdateRequest(BaseModel):
+    connection_intent: str
+    dating_seriousness: Optional[List[str]] = None
+    confirmed: bool = False
 
 
 class CallSheetRequest(BaseModel):
@@ -297,13 +305,17 @@ async def seed_database():
         await db.prompts.delete_many({})
         await db.prompts.insert_many([{**p, "order": i} for i, p in enumerate(SEED_PROMPTS)])
 
-    # Seed demo users if empty OR if any are missing state field (legacy migration)
+    # Seed demo users if empty OR if any are missing state/connection_intent (legacy migration)
     demo_count = await db.users.count_documents({"is_demo": True})
     needs_reseed = demo_count > 0 and await db.profiles.count_documents(
-        {"is_demo": True, "$or": [{"state": {"$exists": False}}, {"state": {"$nin": ALLOWED_STATE_CODES}}]}
+        {"is_demo": True, "$or": [
+            {"state": {"$exists": False}},
+            {"state": {"$nin": ALLOWED_STATE_CODES}},
+            {"connection_intent": {"$exists": False}},
+        ]}
     ) > 0
     if needs_reseed:
-        logger.info("Demo users need state migration — wiping and re-seeding.")
+        logger.info("Demo users need migration — wiping and re-seeding.")
         demo_users = await db.users.find({"is_demo": True}, {"_id": 0, "user_id": 1}).to_list(10000)
         demo_ids = [u["user_id"] for u in demo_users]
         await db.users.delete_many({"is_demo": True})
@@ -315,6 +327,24 @@ async def seed_database():
     if demo_count == 0:
         await seed_demo_users()
 
+    # Migrate legacy relationship_intent -> connection_intent/dating_seriousness on real users
+    async for doc in db.profiles.find(
+        {"relationship_intent": {"$exists": True}},
+        {"_id": 0, "user_id": 1, "relationship_intent": 1, "connection_intent": 1}
+    ):
+        old = doc.get("relationship_intent")
+        seriousness = old if isinstance(old, list) else ([old] if old else [])
+        updates: Dict[str, Any] = {"dating_seriousness": seriousness}
+        if not doc.get("connection_intent"):
+            updates["connection_intent"] = "dating"
+        await db.profiles.update_one(
+            {"user_id": doc["user_id"]},
+            {"$set": updates, "$unset": {"relationship_intent": ""}}
+        )
+
+
+CONNECTION_INTENTS = ["dating", "friends", "collaborate", "open"]
+DATING_SERIOUSNESS_VALUES = ["Long-term", "Short-term", "Casual", "Figuring it out"]
 
 ALLOWED_STATES = [
     {"code": "PA", "name": "Pennsylvania"},
@@ -355,7 +385,8 @@ DEMO_PROFILES = [
         "orientation": "Straight",
         "city": "Austin", "state": "TX", "location": "Austin, TX",
         "bio": "DP with a love for shadows. Currently shooting an indie thriller in the hill country.",
-        "relationship_intent": "Long-term",
+        "connection_intent": "dating",
+        "dating_seriousness": ["Long-term"],
         "work_style": "Freelance",
         "travel_frequency": "High",
         "roles": ["Filmmaker", "Videographer"],
@@ -374,7 +405,8 @@ DEMO_PROFILES = [
         "orientation": "Straight",
         "city": "Pittsburgh", "state": "PA", "location": "Pittsburgh, PA",
         "bio": "Sound designer for indie films. I hear the world in layers.",
-        "relationship_intent": "Short-term",
+        "connection_intent": "friends",
+        "dating_seriousness": [],
         "work_style": "Agency",
         "travel_frequency": "Medium",
         "roles": ["Audio Engineer", "Editor"],
@@ -392,7 +424,8 @@ DEMO_PROFILES = [
         "orientation": "Bi",
         "city": "Atlanta", "state": "GA", "location": "Atlanta, GA",
         "bio": "Music video director. Color stories, big feelings.",
-        "relationship_intent": "Long-term",
+        "connection_intent": "collaborate",
+        "dating_seriousness": [],
         "work_style": "Freelance",
         "travel_frequency": "High",
         "roles": ["Filmmaker", "Designer"],
@@ -410,7 +443,8 @@ DEMO_PROFILES = [
         "orientation": "Straight",
         "city": "Brooklyn", "state": "NY", "location": "Brooklyn, NY",
         "bio": "Producer chasing stories that matter. Currently prepping a documentary in the South.",
-        "relationship_intent": "Long-term",
+        "connection_intent": "open",
+        "dating_seriousness": ["Long-term"],
         "work_style": "On-set heavy",
         "travel_frequency": "High",
         "roles": ["Producer", "Writer"],
@@ -428,7 +462,8 @@ DEMO_PROFILES = [
         "orientation": "Straight",
         "city": "Los Angeles", "state": "CA", "location": "Los Angeles, CA",
         "bio": "Stills and motion photographer for fashion. Obsessed with analog film.",
-        "relationship_intent": "Casual",
+        "connection_intent": "dating",
+        "dating_seriousness": ["Casual"],
         "work_style": "Freelance",
         "travel_frequency": "Medium",
         "roles": ["Photographer"],
@@ -446,7 +481,8 @@ DEMO_PROFILES = [
         "orientation": "Gay",
         "city": "Austin", "state": "TX", "location": "Austin, TX",
         "bio": "Actor / writer. I wrote my last short on a napkin at a gas station.",
-        "relationship_intent": "Long-term",
+        "connection_intent": "dating",
+        "dating_seriousness": ["Long-term"],
         "work_style": "Freelance",
         "travel_frequency": "Low",
         "roles": ["Actor", "Writer"],
@@ -464,7 +500,8 @@ DEMO_PROFILES = [
         "orientation": "Straight",
         "city": "Chicago", "state": "IL", "location": "Chicago, IL",
         "bio": "Editor for documentary. I find the story in the silence.",
-        "relationship_intent": "Long-term",
+        "connection_intent": "friends",
+        "dating_seriousness": [],
         "work_style": "Remote",
         "travel_frequency": "Low",
         "roles": ["Editor"],
@@ -482,7 +519,8 @@ DEMO_PROFILES = [
         "orientation": "Bi",
         "city": "Atlanta", "state": "GA", "location": "Atlanta, GA",
         "bio": "Art director for brands you've heard of. I collect typefaces.",
-        "relationship_intent": "Long-term",
+        "connection_intent": "open",
+        "dating_seriousness": ["Long-term"],
         "work_style": "Agency",
         "travel_frequency": "Medium",
         "roles": ["Designer"],
@@ -500,7 +538,8 @@ DEMO_PROFILES = [
         "orientation": "Straight",
         "city": "Philadelphia", "state": "PA", "location": "Philadelphia, PA",
         "bio": "Actor and voice artist. Bilingual storytelling.",
-        "relationship_intent": "Casual",
+        "connection_intent": "collaborate",
+        "dating_seriousness": [],
         "work_style": "Freelance",
         "travel_frequency": "High",
         "roles": ["Actor"],
@@ -518,7 +557,8 @@ DEMO_PROFILES = [
         "orientation": "Straight",
         "city": "Austin", "state": "TX", "location": "Austin, TX",
         "bio": "Cinematographer. I've shot in 14 countries and still get nervous on set.",
-        "relationship_intent": "Long-term",
+        "connection_intent": "dating",
+        "dating_seriousness": ["Long-term"],
         "work_style": "On-set heavy",
         "travel_frequency": "High",
         "roles": ["Videographer", "Filmmaker"],
@@ -536,7 +576,8 @@ DEMO_PROFILES = [
         "orientation": "Straight",
         "city": "New York", "state": "NY", "location": "New York, NY",
         "bio": "Producer / writer. Love a good cold open.",
-        "relationship_intent": "Long-term",
+        "connection_intent": "open",
+        "dating_seriousness": ["Long-term"],
         "work_style": "Agency",
         "travel_frequency": "Medium",
         "roles": ["Producer", "Writer"],
@@ -554,7 +595,8 @@ DEMO_PROFILES = [
         "orientation": "Straight",
         "city": "Pittsburgh", "state": "PA", "location": "Pittsburgh, PA",
         "bio": "Director of photography. I chase light for a living.",
-        "relationship_intent": "Long-term",
+        "connection_intent": "friends",
+        "dating_seriousness": [],
         "work_style": "Freelance",
         "travel_frequency": "High",
         "roles": ["Filmmaker", "Photographer"],
@@ -619,7 +661,8 @@ async def seed_demo_users():
             "state": profile.get("state"),
             "location": profile["location"],
             "bio": profile["bio"],
-            "relationship_intent": profile["relationship_intent"],
+            "connection_intent": profile["connection_intent"],
+            "dating_seriousness": profile.get("dating_seriousness", []),
             "work_style": profile["work_style"],
             "travel_frequency": profile["travel_frequency"],
             "currently_working_on": profile["currently_working_on"],
@@ -852,11 +895,23 @@ async def update_my_profile(payload: ProfileUpdateRequest, current: User = Depen
     if update_data.get("gender_custom") and len(update_data["gender_custom"]) > 20:
         raise HTTPException(status_code=400, detail="Self-description must be 20 characters or fewer.")
 
+    # Validate connection intent system
+    if "connection_intent" in update_data and update_data["connection_intent"] not in CONNECTION_INTENTS:
+        raise HTTPException(status_code=400, detail=f"connection_intent must be one of: {', '.join(CONNECTION_INTENTS)}")
+    if "dating_seriousness" in update_data:
+        invalid = [s for s in update_data["dating_seriousness"] if s not in DATING_SERIOUSNESS_VALUES]
+        if invalid:
+            raise HTTPException(status_code=400, detail=f"Invalid dating_seriousness values: {', '.join(invalid)}")
+
     update_data["updated_at"] = datetime.now(timezone.utc)
 
     # Mark onboarding complete if key fields are filled
     profile = await db.profiles.find_one({"user_id": current.user_id}, {"_id": 0})
     merged = {**profile, **update_data} if profile else update_data
+
+    # Seriousness only applies to dating/open intents
+    if merged.get("connection_intent") not in ("dating", "open"):
+        update_data["dating_seriousness"] = []
 
     has_face = any((p.get("photo_type") == "face") for p in (merged.get("photos", []) or []))
     has_body = any((p.get("photo_type") == "body") for p in (merged.get("photos", []) or []))
@@ -883,6 +938,44 @@ async def update_my_profile(payload: ProfileUpdateRequest, current: User = Depen
     return updated
 
 
+@api_router.patch("/profile/intent")
+async def update_connection_intent(payload: IntentUpdateRequest, current: User = Depends(get_current_user)):
+    """Change connection_intent after onboarding.
+
+    First-time selection needs no confirmation; changing an already-set intent
+    requires confirmed=true (client shows a confirmation dialog).
+    """
+    if payload.connection_intent not in CONNECTION_INTENTS:
+        raise HTTPException(status_code=400, detail=f"connection_intent must be one of: {', '.join(CONNECTION_INTENTS)}")
+    if payload.dating_seriousness:
+        invalid = [s for s in payload.dating_seriousness if s not in DATING_SERIOUSNESS_VALUES]
+        if invalid:
+            raise HTTPException(status_code=400, detail=f"Invalid dating_seriousness values: {', '.join(invalid)}")
+
+    profile = await db.profiles.find_one({"user_id": current.user_id}, {"_id": 0})
+    existing_intent = (profile or {}).get("connection_intent")
+
+    if existing_intent and existing_intent != payload.connection_intent and not payload.confirmed:
+        raise HTTPException(
+            status_code=409,
+            detail="Changing your connection intent requires confirmation. Set confirmed=true."
+        )
+
+    update: Dict[str, Any] = {
+        "connection_intent": payload.connection_intent,
+        "updated_at": datetime.now(timezone.utc),
+    }
+    if payload.connection_intent in ("dating", "open"):
+        if payload.dating_seriousness is not None:
+            update["dating_seriousness"] = payload.dating_seriousness
+    else:
+        update["dating_seriousness"] = []
+
+    await db.profiles.update_one({"user_id": current.user_id}, {"$set": update}, upsert=True)
+    updated = await db.profiles.find_one({"user_id": current.user_id}, {"_id": 0})
+    return updated
+
+
 @api_router.get("/profile/{user_id}")
 async def get_profile_by_id(user_id: str, current: User = Depends(get_current_user)):
     profile = await db.profiles.find_one({"user_id": user_id}, {"_id": 0})
@@ -902,7 +995,8 @@ async def discover(
     max_age: Optional[int] = Query(None),
     roles: Optional[str] = Query(None),  # csv
     industries: Optional[str] = Query(None),  # csv
-    relationship_intent: Optional[str] = Query(None),
+    connection_intent: Optional[str] = Query(None),
+    dating_seriousness: Optional[str] = Query(None),  # csv, only relevant for dating/open
     limit: int = Query(20, le=50)
 ):
     # Build exclusion list (capped reads, indexed fields)
@@ -945,8 +1039,15 @@ async def discover(
         if ind_list:
             query["industries"] = {"$in": ind_list}
 
-    if relationship_intent:
-        query["relationship_intent"] = relationship_intent
+    if connection_intent:
+        if connection_intent not in CONNECTION_INTENTS:
+            raise HTTPException(status_code=400, detail=f"connection_intent must be one of: {', '.join(CONNECTION_INTENTS)}")
+        query["connection_intent"] = connection_intent
+
+    if dating_seriousness:
+        s_list = [s.strip() for s in dating_seriousness.split(",") if s.strip()]
+        if s_list:
+            query["dating_seriousness"] = {"$in": s_list}
 
     # Apply the user's stored dating preference (gender filter)
     me_profile = await db.profiles.find_one({"user_id": current.user_id}, {"_id": 0, "dating_preference": 1})
@@ -1091,6 +1192,7 @@ async def get_matches(current: User = Depends(get_current_user)):
                 "age": other.get("age"),
                 "photos": other.get("photos", []),
                 "roles": other.get("roles", []),
+                "connection_intent": other.get("connection_intent"),
             },
             "last_message": last_by_match.get(m["match_id"])
         })
@@ -1580,6 +1682,52 @@ async def get_icebreakers():
 async def get_random_icebreakers(count: int = Query(3, le=6)):
     import random
     return random.sample(ICEBREAKER_POOL, min(count, len(ICEBREAKER_POOL)))
+
+
+# Include the router in the main app
+app.include_router(api_router)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_credentials=True,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+)
+logger = logging.getLogger(__name__)
+
+
+@app.on_event("startup")
+async def on_startup():
+    await seed_database()
+    # Performance indexes for hot-path queries (idempotent)
+    try:
+        await db.likes.create_index("liker_id")
+        await db.likes.create_index([("liker_id", 1), ("liked_id", 1)])
+        await db.blocks.create_index("blocker_id")
+        await db.blocks.create_index("blocked_id")
+        await db.matches.create_index([("user1_id", 1), ("matched_at", -1)])
+        await db.matches.create_index([("user2_id", 1), ("matched_at", -1)])
+        await db.matches.create_index("match_id", unique=True)
+        await db.messages.create_index([("match_id", 1), ("created_at", -1)])
+        await db.profiles.create_index("user_id", unique=True)
+        await db.profiles.create_index([("onboarding_complete", 1), ("state", 1)])
+        await db.user_sessions.create_index("session_token", unique=True)
+        await db.user_sessions.create_index("expires_at", expireAfterSeconds=0)
+        await db.users.create_index("email", unique=True)
+    except Exception as e:
+        logger.warning(f"Index creation warning (non-fatal): {e}")
+    logger.info("Reel Connection API started and seeded.")
+
+
+@app.on_event("shutdown")
+async def shutdown_db_client():
+    client.close()
 
 
 # Include the router in the main app

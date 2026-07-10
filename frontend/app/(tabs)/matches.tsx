@@ -13,6 +13,7 @@ import { useRouter, useFocusEffect } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { formatDistanceToNow } from "date-fns";
 import { api, MatchSummary } from "../../src/api";
+import IntentBadge from "../../src/components/IntentBadge";
 import { colors, radius, spacing, typography } from "../../src/theme";
 
 export default function Matches() {
@@ -55,9 +56,10 @@ export default function Matches() {
           )}
         </View>
         <View style={{ flex: 1 }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
             <Text style={styles.name}>{item.other_user.name}</Text>
             {item.other_user.age ? <Text style={styles.age}>· {item.other_user.age}</Text> : null}
+            <IntentBadge intent={item.other_user.connection_intent} />
           </View>
           <Text style={styles.preview} numberOfLines={1}>
             {item.last_message

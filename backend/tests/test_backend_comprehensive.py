@@ -177,7 +177,8 @@ class TestProfile:
             "location": "Los Angeles",
             "bio": "Test bio",
             "gender": "Female",
-            "relationship_intent": "Long-term"
+            "connection_intent": "dating",
+            "dating_seriousness": ["Long-term"]
         }
         response = api_client.put(
             f"{base_url}/api/profile/me",
@@ -318,16 +319,28 @@ class TestDiscovery:
             industries = profile.get("industries", [])
             assert "Film" in industries
 
-    def test_discover_filter_by_relationship_intent(self, base_url, api_client, authenticated_user):
+    def test_discover_filter_by_connection_intent(self, base_url, api_client, authenticated_user):
         token = authenticated_user["token"]
         response = api_client.get(
-            f"{base_url}/api/discover?relationship_intent=Long-term",
+            f"{base_url}/api/discover?connection_intent=dating",
             headers={"Authorization": f"Bearer {token}"}
         )
         assert response.status_code == 200
         profiles = response.json()
         for profile in profiles:
-            assert profile.get("relationship_intent") == "Long-term"
+            assert profile.get("connection_intent") == "dating"
+
+    def test_discover_filter_by_dating_seriousness(self, base_url, api_client, authenticated_user):
+        token = authenticated_user["token"]
+        response = api_client.get(
+            f"{base_url}/api/discover?connection_intent=dating&dating_seriousness=Long-term",
+            headers={"Authorization": f"Bearer {token}"}
+        )
+        assert response.status_code == 200
+        profiles = response.json()
+        for profile in profiles:
+            assert profile.get("connection_intent") == "dating"
+            assert "Long-term" in profile.get("dating_seriousness", [])
 
 
 class TestLikesAndMatches:

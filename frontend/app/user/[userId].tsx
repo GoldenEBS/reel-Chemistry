@@ -16,6 +16,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { api, Profile } from "../../src/api";
 import Button from "../../src/components/Button";
+import IntentBadge from "../../src/components/IntentBadge";
 import { colors, radius, spacing, typography } from "../../src/theme";
 
 const { width } = Dimensions.get("window");
@@ -205,10 +206,11 @@ export default function UserProfileView() {
 
           <Section label="Lifestyle">
             <View style={{ gap: 10 }}>
+              <IntentBadge intent={profile.connection_intent} size="md" />
               {profile.work_style ? <InfoRow icon="briefcase-outline" text={profile.work_style} /> : null}
               {profile.travel_frequency ? <InfoRow icon="airplane-outline" text={`Travel · ${profile.travel_frequency}`} /> : null}
-              {profile.relationship_intent ? (
-                <InfoRow icon="heart-outline" text={`Looking for · ${profile.relationship_intent}`} />
+              {profile.dating_seriousness?.length ? (
+                <InfoRow icon="heart-outline" text={`Looking for · ${profile.dating_seriousness.join(", ")}`} />
               ) : null}
               {profile.currently_working_on ? (
                 <InfoRow icon="film-outline" text={`Currently · ${profile.currently_working_on}`} />

@@ -19,13 +19,13 @@ import * as ImagePicker from "expo-image-picker";
 import Button from "../src/components/Button";
 import Chip from "../src/components/Chip";
 import Input from "../src/components/Input";
+import { CONNECTION_INTENTS, DATING_SERIOUSNESS, needsSeriousness } from "../src/intents";
 import { api } from "../src/api";
 import { useAuth } from "../src/auth";
 import { colors, radius, spacing, typography } from "../src/theme";
 
 const WORK_STYLES = ["Freelance", "Agency", "On-set heavy", "Remote"];
 const TRAVEL_FREQ = ["Low", "Medium", "High"];
-const RELATIONSHIP_INTENTS = ["Long-term", "Short-term", "Casual", "Figuring it out"];
 const GENDERS = ["Female", "Male", "Non-binary", "Prefer to self-describe"];
 const ORIENTATIONS = ["Straight", "Gay", "Bi", "Queer", "Prefer not to say"];
 const STATES = [
@@ -63,7 +63,8 @@ export default function Onboarding() {
   const [portfolioUrl, setPortfolioUrl] = useState("");
   const [workStyle, setWorkStyle] = useState<string[]>([]);
   const [travel, setTravel] = useState<string>("");
-  const [intent, setIntent] = useState<string[]>([]);
+  const [connectionIntent, setConnectionIntent] = useState<string>("");
+  const [seriousness, setSeriousness] = useState<string[]>([]);
   const [roles, setRoles] = useState<string[]>([]);
   const [industries, setIndustries] = useState<string[]>([]);
   const [photos, setPhotos] = useState<Photo[]>([]);
@@ -96,7 +97,8 @@ export default function Onboarding() {
         if (prof.gender_custom) setGenderCustom(prof.gender_custom);
         if (prof.orientation) setOrientation(prof.orientation);
         if (prof.city_recommendation) setCityRecommendation(prof.city_recommendation);
-        if (prof.relationship_intent) setIntent(Array.isArray(prof.relationship_intent) ? prof.relationship_intent : [prof.relationship_intent]);
+        if (prof.connection_intent) setConnectionIntent(prof.connection_intent);
+        if (prof.dating_seriousness?.length) setSeriousness(prof.dating_seriousness);
         if (prof.work_style) setWorkStyle(Array.isArray(prof.work_style) ? prof.work_style : [prof.work_style]);
         if (prof.location) setLocation(prof.location);
         if (prof.bio) setBio(prof.bio);
@@ -192,29 +194,32 @@ export default function Onboarding() {
 
   const stepValid = useMemo(() => {
     switch (step) {
-      case 0: // basics
+      case 0: // connection intent — required
+        return !!connectionIntent;
+      case 1: // basics
         return name.trim().length > 0 && !!age && Number(age) >= 18 && city.trim().length > 0 && !!state
           && (gender !== "Prefer to self-describe" || genderCustom.trim().length > 0);
-      case 1: // roles
+      case 2: // roles
         return roles.length > 0;
-      case 2: // industries
+      case 3: // industries
         return industries.length > 0;
-      case 3: // lifestyle - multi-select
-        return workStyle.length > 0 && !!travel && intent.length > 0;
-      case 4: // photos
+      case 4: // lifestyle - multi-select
+        return workStyle.length > 0 && !!travel
+          && (!needsSeriousness(connectionIntent) || seriousness.length > 0);
+      case 5: // photos
         return photos.length >= MIN_PHOTOS
           && photos.some((p) => p.photo_type === "face")
           && photos.some((p) => p.photo_type === "body");
-      case 5: // bio & prompts
+      case 6: // bio & prompts
         return bio.trim().length > 0;
-      case 6: // prefs (auto-computed from age)
+      case 7: // prefs (auto-computed from age)
         return !!age && Number(age) >= 18;
       default:
         return true;
     }
-  }, [step, name, age, city, state, roles, industries, workStyle, travel, intent, photos, bio]);
+  }, [step, name, age, city, state, roles, industries, workStyle, travel, connectionIntent, seriousness, photos, bio]);
 
-  const totalSteps = 7;
+  const totalSteps = 8;
   const progress = ((step + 1) / totalSteps) * 100;
 
   const submit = async () => {
@@ -244,7 +249,8 @@ export default function Onboarding() {
         state: state,
         city_recommendation: cityRecommendation.trim() || null,
         bio: bio.trim(),
-        relationship_intent: intent,
+        connection_intent: connectionIntent,
+        dating_seriousness: needsSeriousness(connectionIntent) ? seriousness : [],
         work_style: workStyle,
         travel_frequency: travel,
         currently_working_on: currentlyOn.trim() || null,
@@ -301,7 +307,41 @@ export default function Onboarding() {
           showsVerticalScrollIndicator={false}
         >
           {step === 0 && (
-            <StepWrapper eyebrow="STEP 1 · BASICS" title={"Tell us who\nyou are."}>
+            <StepWrapper eyebrow="STEP 1 · INTENT" title={"What brings\nyou here?"} subtitle="Pick the tag that fits. You can change it anytime from your profile.">
+              <View style={{ gap: spacing.sm }}>
+                {CONNECTION_INTENTS.map((ci) => {
+                  const selected = connectionIntent === ci.id;
+                  return (
+                    <TouchableOpacity
+                      key={ci.id}
+                      testID={`ob-connection-intent-${ci.id}`}
+                      onPress={() => setConnectionIntent(ci.id)}
+                      activeOpacity={0.85}
+                      style={[
+                        styles.intentCard,
+                        { borderColor: selected ? ci.color : colors.border },
+                        selected && { backgroundColor: `${ci.color}1A` },
+                      ]}
+                    >
+                      <View style={[styles.intentDot, { backgroundColor: ci.color }]} />
+                      <View style={{ flex: 1 }}>
+                        <Text style={[styles.intentLabel, selected && { color: ci.color }]}>{ci.label}</Text>
+                        <Text style={styles.intentDesc}>{ci.description}</Text>
+                      </View>
+                      {selected ? (
+                        <Ionicons name="checkmark-circle" size={22} color={ci.color} />
+                      ) : (
+                        <Ionicons name="ellipse-outline" size={22} color={colors.textDim} />
+                      )}
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            </StepWrapper>
+          )}
+
+          {step === 1 && (
+            <StepWrapper eyebrow="STEP 2 · BASICS" title={"Tell us who\nyou are."}>
               <Input testID="ob-name-input" label="Name" value={name} onChangeText={setName} placeholder="First name" />
               <Input testID="ob-realname-input" label="Real name" value={realName} onChangeText={setRealName} placeholder="As it appears on your ID" />
               <Input testID="ob-preferredname-input" label="Preferred name (optional)" value={preferredName} onChangeText={setPreferredName} placeholder="What you'd like to be called" />
@@ -353,8 +393,8 @@ export default function Onboarding() {
             </StepWrapper>
           )}
 
-          {step === 1 && (
-            <StepWrapper eyebrow="STEP 2 · ROLES" title={"What do you\ncreate?"} subtitle="Select all that apply.">
+          {step === 2 && (
+            <StepWrapper eyebrow="STEP 3 · ROLES" title={"What do you\ncreate?"} subtitle="Select all that apply.">
               <View style={styles.chipWrap}>
                 {rolesList.map((r) => (
                   <Chip
@@ -369,8 +409,8 @@ export default function Onboarding() {
             </StepWrapper>
           )}
 
-          {step === 2 && (
-            <StepWrapper eyebrow="STEP 3 · INDUSTRIES" title={"Where does\nyour work live?"}>
+          {step === 3 && (
+            <StepWrapper eyebrow="STEP 4 · INDUSTRIES" title={"Where does\nyour work live?"}>
               <View style={styles.chipWrap}>
                 {industriesList.map((r) => (
                   <Chip
@@ -385,8 +425,8 @@ export default function Onboarding() {
             </StepWrapper>
           )}
 
-          {step === 3 && (
-            <StepWrapper eyebrow="STEP 4 · LIFESTYLE" title={"Your creative\nrhythm."}>
+          {step === 4 && (
+            <StepWrapper eyebrow="STEP 5 · LIFESTYLE" title={"Your creative\nrhythm."}>
               <Text style={typography.label}>Work Style · select all that apply</Text>
               <View style={styles.chipWrap}>
                 {WORK_STYLES.map((o) => (
@@ -400,23 +440,27 @@ export default function Onboarding() {
                 ))}
               </View>
               <OptionGroup label="Travel Frequency" options={TRAVEL_FREQ} value={travel} onSelect={setTravel} testIdPrefix="ob-travel" />
-              <Text style={typography.label}>Relationship Intent · select all that apply</Text>
-              <View style={styles.chipWrap}>
-                {RELATIONSHIP_INTENTS.map((o) => (
-                  <Chip
-                    key={o}
-                    testID={`ob-intent-${o.toLowerCase().replace(/\s|-/g, "-")}`}
-                    label={o}
-                    selected={intent.includes(o)}
-                    onPress={() => toggle(intent, o, setIntent)}
-                  />
-                ))}
-              </View>
+              {needsSeriousness(connectionIntent) ? (
+                <>
+                  <Text style={typography.label}>Looking For · select all that apply</Text>
+                  <View style={styles.chipWrap}>
+                    {DATING_SERIOUSNESS.map((o) => (
+                      <Chip
+                        key={o}
+                        testID={`ob-seriousness-${o.toLowerCase().replace(/\s|-/g, "-")}`}
+                        label={o}
+                        selected={seriousness.includes(o)}
+                        onPress={() => toggle(seriousness, o, setSeriousness)}
+                      />
+                    ))}
+                  </View>
+                </>
+              ) : null}
             </StepWrapper>
           )}
 
-          {step === 4 && (
-            <StepWrapper eyebrow="STEP 5 · GALLERY" title={"Show us your\nbest angles."} subtitle={`Add ${MIN_PHOTOS}–${MAX_PHOTOS} photos. First one is your cover.`}>
+          {step === 5 && (
+            <StepWrapper eyebrow="STEP 6 · GALLERY" title={"Show us your\nbest angles."} subtitle={`Add ${MIN_PHOTOS}–${MAX_PHOTOS} photos. First one is your cover.`}>
               <View style={styles.photoGrid}>
                 {photos.map((p) => (
                   <View key={p.id} style={styles.photoCell}>
@@ -473,8 +517,8 @@ export default function Onboarding() {
             </StepWrapper>
           )}
 
-          {step === 5 && (
-            <StepWrapper eyebrow="STEP 6 · VOICE" title={"Say something\nreal."}>
+          {step === 6 && (
+            <StepWrapper eyebrow="STEP 7 · VOICE" title={"Say something\nreal."}>
               <Input
                 testID="ob-bio-input"
                 label="Short Bio"
@@ -534,8 +578,8 @@ export default function Onboarding() {
             </StepWrapper>
           )}
 
-          {step === 6 && (
-            <StepWrapper eyebrow="STEP 7 · WHO YOU'LL SEE" title={"Set your\npreferences."}>
+          {step === 7 && (
+            <StepWrapper eyebrow="STEP 8 · WHO YOU'LL SEE" title={"Set your\npreferences."}>
               {(() => {
                 const ageNum = Number(age);
                 const minPref = Number.isFinite(ageNum) && ageNum >= 18 ? Math.max(18, ageNum - 5) : null;
@@ -679,6 +723,18 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   photoAddText: { color: colors.textMuted, fontSize: 12 },
+  intentCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.md,
+    padding: spacing.md,
+    borderRadius: radius.lg,
+    borderWidth: 1.5,
+    backgroundColor: colors.surface,
+  },
+  intentDot: { width: 12, height: 12, borderRadius: 6 },
+  intentLabel: { color: colors.textPrimary, fontSize: 16, fontWeight: "700" },
+  intentDesc: { color: colors.textMuted, fontSize: 13, marginTop: 2 },
   photoVerifyOverlay: {
     ...StyleSheet.absoluteFillObject,
     backgroundColor: "rgba(0,0,0,0.55)",

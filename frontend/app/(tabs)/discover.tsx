@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   Image,
   Modal,
   Pressable,
@@ -18,13 +19,16 @@ import { api, Profile } from "../../src/api";
 import Chip from "../../src/components/Chip";
 import Button from "../../src/components/Button";
 import { colors, radius, spacing, typography } from "../../src/theme";
+import { CONNECTION_INTENTS, DATING_SERIOUSNESS, needsSeriousness } from "../../src/intents";
+import IntentBadge from "../../src/components/IntentBadge";
 
 type FilterState = {
   min_age?: number;
   max_age?: number;
   roles: string[];
   industries: string[];
-  relationship_intent?: string;
+  connection_intent?: string;
+  dating_seriousness: string[];
 };
 
 export default function Discover() {
@@ -37,7 +41,7 @@ export default function Discover() {
   const [showFull, setShowFull] = useState<{ target: Profile; callbacks: any[] } | null>(null);
   const [roles, setRoles] = useState<{ id: string; name: string }[]>([]);
   const [industries, setIndustries] = useState<{ id: string; name: string }[]>([]);
-  const [filters, setFilters] = useState<FilterState>({ roles: [], industries: [] });
+  const [filters, setFilters] = useState<FilterState>({ roles: [], industries: [], dating_seriousness: [] });
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -47,7 +51,10 @@ export default function Discover() {
       if (filters.max_age) params.max_age = filters.max_age;
       if (filters.roles.length) params.roles = filters.roles.join(",");
       if (filters.industries.length) params.industries = filters.industries.join(",");
-      if (filters.relationship_intent) params.relationship_intent = filters.relationship_intent;
+      if (filters.connection_intent) params.connection_intent = filters.connection_intent;
+      if (needsSeriousness(filters.connection_intent) && filters.dating_seriousness.length) {
+        params.dating_seriousness = filters.dating_seriousness.join(",");
+      }
       const { data } = await api.get("/discover", { params });
       setProfiles(data);
       setCurrentIdx(0);
@@ -190,6 +197,7 @@ export default function Discover() {
               style={styles.gradient}
             />
             <View style={styles.cardContent}>
+              <IntentBadge intent={current.connection_intent} />
               <View style={{ flexDirection: "row", alignItems: "flex-end", gap: spacing.sm, flexWrap: "wrap" }}>
                 <Text style={styles.cardName}>
                   {current.name}
@@ -312,23 +320,60 @@ export default function Discover() {
               </View>
 
               <View style={{ height: spacing.lg }} />
-              <Text style={typography.label}>Relationship Intent</Text>
+              <Text style={typography.label}>Connection Intent</Text>
               <View style={styles.chipWrap}>
-                {["Long-term", "Short-term", "Casual", "Figuring it out"].map((i) => (
-                  <Chip
-                    key={i}
-                    label={i}
-                    testID={`filter-intent-${i.toLowerCase().replace(/\s/g, "-")}`}
-                    selected={filters.relationship_intent === i}
-                    onPress={() =>
-                      setFilters({
-                        ...filters,
-                        relationship_intent: filters.relationship_intent === i ? undefined : i,
-                      })
-                    }
-                  />
-                ))}
+                {CONNECTION_INTENTS.map((ci) => {
+                  const selected = filters.connection_intent === ci.id;
+                  return (
+                    <TouchableOpacity
+                      key={ci.id}
+                      testID={`filter-intent-${ci.id}`}
+                      onPress={() =>
+                        setFilters({
+                          ...filters,
+                          connection_intent: selected ? undefined : ci.id,
+                          dating_seriousness: [],
+                        })
+                      }
+                      style={[
+                        styles.intentChip,
+                        { borderColor: selected ? ci.color : colors.border },
+                        selected && { backgroundColor: `${ci.color}26` },
+                      ]}
+                    >
+                      <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: ci.color }} />
+                      <Text style={{ color: selected ? ci.color : colors.textSecondary, fontSize: 13, fontWeight: "600" }}>
+                        {ci.label}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
               </View>
+
+              {needsSeriousness(filters.connection_intent) ? (
+                <>
+                  <View style={{ height: spacing.lg }} />
+                  <Text style={typography.label}>Looking For</Text>
+                  <View style={styles.chipWrap}>
+                    {DATING_SERIOUSNESS.map((i) => (
+                      <Chip
+                        key={i}
+                        label={i}
+                        testID={`filter-seriousness-${i.toLowerCase().replace(/\s/g, "-")}`}
+                        selected={filters.dating_seriousness.includes(i)}
+                        onPress={() =>
+                          setFilters({
+                            ...filters,
+                            dating_seriousness: filters.dating_seriousness.includes(i)
+                              ? filters.dating_seriousness.filter((x) => x !== i)
+                              : [...filters.dating_seriousness, i],
+                          })
+                        }
+                      />
+                    ))}
+                  </View>
+                </>
+              ) : null}
 
               <View style={{ height: spacing.xl }} />
               <Button
@@ -345,7 +390,7 @@ export default function Discover() {
                 label="Clear"
                 variant="ghost"
                 testID="filter-clear-btn"
-                onPress={() => setFilters({ roles: [], industries: [] })}
+                onPress={() => setFilters({ roles: [], industries: [], dating_seriousness: [] })}
                 fullWidth
               />
             </ScrollView>
@@ -599,6 +644,16 @@ const styles = StyleSheet.create({
     marginTop: 10,
   },
   chipWrap: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm, marginTop: spacing.sm },
+  intentChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: radius.pill,
+    borderWidth: 1.5,
+    backgroundColor: colors.background,
+  },
   ageField: {
     flexDirection: "row",
     alignItems: "center",
