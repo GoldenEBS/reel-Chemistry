@@ -1,4 +1,4 @@
-from fastapi import FastAPI, APIRouter, HTTPException, Depends, Header, Query
+from fastapi import FastAPI, APIRouter, HTTPException, Depends, Header, Query, Request
 from fastapi.security import HTTPBearer
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
@@ -12,6 +12,9 @@ import uuid
 from datetime import datetime, timezone, timedelta
 import bcrypt
 import httpx
+from slowapi import Limiter, _rate_limit_exceeded_handler
+from slowapi.util import get_remote_address
+from slowapi.errors import RateLimitExceeded
 
 
 ROOT_DIR = Path(__file__).parent
@@ -25,6 +28,11 @@ db = client[os.environ['DB_NAME']]
 # Create the main app
 app = FastAPI(title="Reel Connection API")
 api_router = APIRouter(prefix="/api")
+
+# Rate limiting (keyed by client IP) — protects auth endpoints from brute force
+limiter = Limiter(key_func=get_remote_address)
+app.state.limiter = limiter
+app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
 
 # =========================
@@ -202,8 +210,19 @@ async def get_current_user(authorization: Optional[str] = Header(None)) -> User:
         expires_at = datetime.fromisoformat(expires_at)
     if expires_at.tzinfo is None:
         expires_at = expires_at.replace(tzinfo=timezone.utc)
-    if expires_at < datetime.now(timezone.utc):
+    now = datetime.now(timezone.utc)
+    if expires_at < now:
         raise HTTPException(status_code=401, detail="Session expired")
+
+    # Sliding expiration: if the session is within 7 days of expiring, push it
+    # back out to a fresh 30-day window so active users are never hard-logged-out
+    # mid-use. Inactive sessions still expire naturally.
+    if (expires_at - now) < timedelta(days=7):
+        new_expiry = now + timedelta(days=30)
+        await db.user_sessions.update_one(
+            {"session_token": token},
+            {"$set": {"expires_at": new_expiry}}
+        )
 
     user_doc = await db.users.find_one({"user_id": session["user_id"]}, {"_id": 0, "password_hash": 0})
     if not user_doc:
@@ -613,7 +632,8 @@ async def seed_demo_users():
 # =========================
 
 @api_router.post("/auth/register", response_model=AuthResponse)
-async def register(payload: RegisterRequest):
+@limiter.limit("5/minute")
+async def register(request: Request, payload: RegisterRequest):
     existing = await db.users.find_one({"email": payload.email.lower()})
     if existing:
         raise HTTPException(status_code=400, detail="Email already registered")
@@ -655,7 +675,8 @@ async def register(payload: RegisterRequest):
 
 
 @api_router.post("/auth/login", response_model=AuthResponse)
-async def login(payload: LoginRequest):
+@limiter.limit("10/minute")
+async def login(request: Request, payload: LoginRequest):
     user = await db.users.find_one({"email": payload.email.lower()})
     if not user:
         raise HTTPException(status_code=401, detail="Invalid credentials")

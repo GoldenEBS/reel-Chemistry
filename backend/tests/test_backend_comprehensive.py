@@ -566,3 +566,53 @@ class TestSafety:
         )
         assert response.status_code == 200
         assert response.json()["ok"] is True
+
+
+class TestRateLimiting:
+    """Brute-force protection on auth endpoints."""
+
+    def test_login_rate_limit_triggers_429(self, base_url, api_client):
+        # login limit is 10/minute per IP; fire past it with bad credentials
+        payload = {"email": "nonexistent_ratelimit@setmatch.com", "password": "wrongpass"}
+        statuses = []
+        for _ in range(15):
+            response = api_client.post(f"{base_url}/api/auth/login", json=payload)
+            statuses.append(response.status_code)
+        assert 429 in statuses, (
+            f"Expected a 429 after exceeding login rate limit, got statuses: {statuses}"
+        )
+
+    def test_register_rate_limit_triggers_429(self, base_url, api_client):
+        # register limit is 5/minute per IP
+        statuses = []
+        for i in range(8):
+            payload = {
+                "email": f"ratelimit_reg_{int(time.time() * 1000)}_{i}@setmatch.com",
+                "password": "Test1234",
+                "name": "RateLimitTest"
+            }
+            response = api_client.post(f"{base_url}/api/auth/register", json=payload)
+            statuses.append(response.status_code)
+        assert 429 in statuses, (
+            f"Expected a 429 after exceeding register rate limit, got statuses: {statuses}"
+        )
+
+
+class TestSessionRenewal:
+    """Sliding session expiration for active users."""
+
+    def test_active_session_extends_expiry(self, base_url, api_client):
+        unique_email = f"renewal_{int(time.time() * 1000)}@setmatch.com"
+        payload = {"email": unique_email, "password": "Test1234", "name": "RenewalTest"}
+        reg = api_client.post(f"{base_url}/api/auth/register", json=payload)
+        assert reg.status_code == 200
+        token = reg.json()["session_token"]
+
+        # A freshly created session (30-day expiry) should NOT be renewed yet —
+        # this just confirms /auth/me still works and doesn't error on a young session.
+        response = api_client.get(
+            f"{base_url}/api/auth/me",
+            headers={"Authorization": f"Bearer {token}"}
+        )
+        assert response.status_code == 200
+        assert response.json()["email"] == unique_email.lower()

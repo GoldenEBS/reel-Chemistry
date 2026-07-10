@@ -1,0 +1,49 @@
+{
+  "summary": "Backend-only regression + focused testing of the GitHub-sync commit that added slowapi rate limiting on /api/auth/register (5/min) and /api/auth/login (10/min), plus sliding session expiration in get_current_user. Wrote 2 new pytest files (9 tests total) — 100% pass. Verified: (1) normal single-request auth flow works (register/login/me/discover/profile), (2) >10 login attempts from same IP returns 429, (3) >5 register attempts from same IP returns 429, (4) sessions within 7 days of expiry get renewed to 30 days, (5) sessions with >7 days remaining are left untouched. NOTE: existing /app/backend/tests/test_backend_comprehensive.py has stale assertions from a project rename (expects 'SetMatch API' service name and prompts count == 5, but backend now returns 'Reel Connection API' and seeds 15 prompts) — pre-existing test bug, unrelated to this commit, flagged for main agent.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {
+        "endpoint": "POST /api/auth/register, POST /api/auth/login",
+        "issue": "slowapi Limiter is keyed by get_remote_address which returns the ingress-pod IP, not the true client IP. Backend logs during rate-limit tests showed traffic alternating between 10.79.151.130 and 10.79.151.133, so rate limits are effectively per-proxy-pod rather than per-real-client. In production behind a reverse proxy this weakens brute-force protection unless the app trusts X-Forwarded-For (starlette needs ProxyHeadersMiddleware / TrustedHost, or slowapi's Limiter needs a custom key_func that reads request.headers.get('x-forwarded-for'))."
+      },
+      {
+        "endpoint": "/api/backend_comprehensive tests (existing)",
+        "issue": "TestHealth expects data['service'] == 'SetMatch API' but backend returns 'Reel Connection API'. TestReferenceData.test_get_prompts expects len(prompts) == 5 but backend seeds 15 SEED_PROMPTS. These are stale after the rename; not caused by this commit, but the pre-existing test file will fail if run."
+      }
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_ratelimit_and_session.py",
+    "/app/backend/tests/test_sliding_session_deep.py",
+    "/app/test_reports/pytest/ratelimit_session.xml",
+    "/app/test_reports/pytest/sliding_deep.xml"
+  ],
+  "action_items": [
+    "Consider using a custom slowapi key_func that reads X-Forwarded-For / X-Real-IP so per-IP limits actually work per real client behind the ingress. Right now the counter buckets are per ingress-pod (10.79.151.130 vs 10.79.151.133), which halves effective protection.",
+    "Fix stale assertions in /app/backend/tests/test_backend_comprehensive.py — TestHealth.test_health_check ('SetMatch API' -> 'Reel Connection API') and TestReferenceData.test_get_prompts (len 5 -> 15). Unrelated to this commit but the file cannot run cleanly right now.",
+    "OPTIONAL: expose /api/auth/register 5/min limit in a user-friendly error message on the frontend (currently a raw 429 body). Not blocking."
+  ],
+  "critical_code_review_comments": [
+    "server.py get_current_user sliding-renewal logic is correct and idempotent — only writes to Mongo when the session is within 7 days of expiry, so it doesn't hammer the DB on every /auth/me call for fresh sessions.",
+    "server.py is 1549 lines — approaching the >700-line split threshold. Consider splitting into routers/ (auth.py, profile.py, discover.py, matches.py, messages.py, callsheet.py) for maintainability. Not a bug, just tech debt.",
+    "server.py uses @app.on_event('startup')/('shutdown') which are deprecated in FastAPI 0.110+ in favor of the lifespan context manager. Non-blocking today, but will warn/break in a future FastAPI major.",
+    "Rate-limit decorators (@limiter.limit) require the endpoint signature to include `request: Request` — both register() and login() do, which is correct. Good."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_ratelimit_and_session.py (new)",
+    "/app/backend/tests/test_sliding_session_deep.py (new)"
+  ],
+  "success_rate": {"backend": "100% (9/9 focused tests)", "frontend": "N/A - skipped per request"},
+  "seed_data_creation": "None. All test users are ephemeral, prefixed TEST_, and self-contained (fresh emails per run).",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Rate-limit tests burn through the 5/min register and 10/min login quotas from the pod IP. If you re-run within 60s expect immediate 429s on register/login — either wait 60s (as we do with sleep 62) or run the rate-limit test class last. Deep sliding-session test needs MONGO_URL + DB_NAME env (same values as backend/.env: mongodb://localhost:27017 / test_database).",
+  "rca_of_issue": "N/A — no bugs found in the tested commit. Rate limiting + sliding sessions both behave as specified. The two flagged items are (a) an architectural nuance about ingress IP handling that could be improved but is not a bug in the added code, and (b) pre-existing stale assertions in the legacy test file from the earlier SetMatch -> Reel Connection rename."
+}
