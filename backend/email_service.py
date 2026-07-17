@@ -29,6 +29,13 @@ def _config():
         "from_address": (
             os.environ.get("EMAIL_FROM_ADDRESS", "onboarding@resend.dev")
         ).strip(),
+        # If set, ALL outbound emails go to this address instead of the
+        # real recipient. Handy while a Resend domain is unverified —
+        # every waitlist signup lands in this inbox so the operator can
+        # see who's joining. Remove/blank once the domain is verified.
+        "sandbox_redirect": (
+            os.environ.get("EMAIL_SANDBOX_REDIRECT") or ""
+        ).strip(),
     }
 
 
@@ -53,12 +60,34 @@ async def send_email(
         logger.warning("Resend not configured — skipping email to %s", to)
         return False
 
+    # If a sandbox redirect is set, deliver to that address instead of the
+    # real recipient. Also prepend a note to the subject and inject a
+    # header at the top of the HTML so the operator knows who it was
+    # meant for.
+    actual_recipient = to
+    subject_final = subject
+    html_final = html
+    text_final = text or _strip_html(html)
+    if c["sandbox_redirect"]:
+        actual_recipient = c["sandbox_redirect"]
+        subject_final = f"[to {to}] {subject}"
+        html_final = (
+            f'<div style="padding:10px 14px;margin-bottom:12px;'
+            f'background:#FFF3B0;border-left:4px solid #C1272D;'
+            f'font-family:sans-serif;font-size:12px;color:#333;">'
+            f'This email was intended for <strong>{to}</strong>. '
+            f'It was redirected to {c["sandbox_redirect"]} because the '
+            f'Resend sending domain isn\'t verified yet.'
+            f'</div>'
+        ) + html
+        text_final = f"[intended recipient: {to}]\n\n{text_final}"
+
     payload = {
         "from": f'{c["from_name"]} <{c["from_address"]}>',
-        "to": [to],
-        "subject": subject,
-        "html": html,
-        "text": text or _strip_html(html),
+        "to": [actual_recipient],
+        "subject": subject_final,
+        "html": html_final,
+        "text": text_final,
     }
     try:
         async with httpx.AsyncClient(timeout=15.0) as client:
