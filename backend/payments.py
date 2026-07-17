@@ -1,4 +1,4 @@
-"""Phase 2 — Stripe subscription billing for Reel Connection.
+"""Phase 2 — Stripe subscription billing for Reel Chemistry.
 
 Design goals:
 - Server is the source of truth for `locked_in_price` on every subscription.
@@ -71,7 +71,7 @@ CATALOG: List[Dict[str, Any]] = [
     {
         "plan_id": "plan_plus_monthly_founding_500",
         "lookup_key": "reel_plus_founding500_mo",
-        "product_name": "Reel Connection Plus (Founding 500)",
+        "product_name": "Reel Chemistry Plus (Founding 500)",
         "unit_amount": 799,  # $7.99
         "interval": "month",
         "tier": "PLUS",
@@ -82,7 +82,7 @@ CATALOG: List[Dict[str, Any]] = [
     {
         "plan_id": "plan_plus_annual_founding_500",
         "lookup_key": "reel_plus_founding500_yr",
-        "product_name": "Reel Connection Plus (Founding 500)",
+        "product_name": "Reel Chemistry Plus (Founding 500)",
         "unit_amount": 9588,  # $95.88
         "interval": "year",
         "tier": "PLUS",
@@ -94,7 +94,7 @@ CATALOG: List[Dict[str, Any]] = [
     {
         "plan_id": "plan_plus_monthly_second_500",
         "lookup_key": "reel_plus_second500_mo",
-        "product_name": "Reel Connection Plus (Second 500)",
+        "product_name": "Reel Chemistry Plus (Second 500)",
         "unit_amount": 899,
         "interval": "month",
         "tier": "PLUS",
@@ -105,7 +105,7 @@ CATALOG: List[Dict[str, Any]] = [
     {
         "plan_id": "plan_plus_annual_second_500",
         "lookup_key": "reel_plus_second500_yr",
-        "product_name": "Reel Connection Plus (Second 500)",
+        "product_name": "Reel Chemistry Plus (Second 500)",
         "unit_amount": 10788,
         "interval": "year",
         "tier": "PLUS",
@@ -117,7 +117,7 @@ CATALOG: List[Dict[str, Any]] = [
     {
         "plan_id": "plan_plus_monthly_standard",
         "lookup_key": "reel_plus_std_mo",
-        "product_name": "Reel Connection Plus",
+        "product_name": "Reel Chemistry Plus",
         "unit_amount": 999,
         "interval": "month",
         "tier": "PLUS",
@@ -128,7 +128,7 @@ CATALOG: List[Dict[str, Any]] = [
     {
         "plan_id": "plan_plus_annual_standard",
         "lookup_key": "reel_plus_std_yr",
-        "product_name": "Reel Connection Plus",
+        "product_name": "Reel Chemistry Plus",
         "unit_amount": 11988,
         "interval": "year",
         "tier": "PLUS",
@@ -140,7 +140,7 @@ CATALOG: List[Dict[str, Any]] = [
     {
         "plan_id": "plan_premium_monthly",
         "lookup_key": "reel_premium_mo",
-        "product_name": "Reel Connection Premium",
+        "product_name": "Reel Chemistry Premium",
         "unit_amount": 1999,
         "interval": "month",
         "tier": "PREMIUM",
@@ -151,7 +151,7 @@ CATALOG: List[Dict[str, Any]] = [
     {
         "plan_id": "plan_premium_annual",
         "lookup_key": "reel_premium_yr",
-        "product_name": "Reel Connection Premium",
+        "product_name": "Reel Chemistry Premium",
         "unit_amount": 23988,
         "interval": "year",
         "tier": "PREMIUM",
@@ -180,7 +180,7 @@ async def bootstrap():
 
     # Group catalog items by product name so we can reuse a single Product for
     # both monthly + annual prices where the customer-visible product is the
-    # same (e.g. "Reel Connection Plus (Founding 500)" holds both intervals).
+    # same (e.g. "Reel Chemistry Plus (Founding 500)" holds both intervals).
     products_by_name: Dict[str, str] = {}
 
     for item in CATALOG:

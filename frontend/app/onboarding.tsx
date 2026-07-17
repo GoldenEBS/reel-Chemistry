@@ -418,7 +418,7 @@ export default function Onboarding() {
                 testIdPrefix="ob-state"
               />
               <Text style={{ ...typography.caption, color: colors.textMuted, marginTop: -spacing.sm }}>
-                Reel Connection is live in Pennsylvania, Texas, Georgia, California, New York, and Illinois. More cities coming soon.
+                Reel Chemistry is live in Pennsylvania, Texas, Georgia, California, New York, and Illinois. More cities coming soon.
               </Text>
               <Input
                 testID="ob-city-rec-input"

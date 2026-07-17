@@ -1,90 +1,125 @@
-import React, { useEffect, useRef } from "react";
-import { Animated, Image, Platform, StyleSheet, Text, View } from "react-native";
+import React, { useEffect, useRef, useState } from "react";
+import {
+  Animated,
+  Image,
+  ImageSourcePropType,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { LinearGradient } from "expo-linear-gradient";
 import Button from "../src/components/Button";
-import ReelConnectionLogo from "../src/components/ReelConnectionLogo";
 import { colors, spacing, typography } from "../src/theme";
+
+// Branded hero images (already contain the "Reel Chemistry" logo + tagline).
+// We alternate them deterministically on each app open so returning users
+// see fresh energy every launch. Index persists in AsyncStorage.
+const HERO_IMAGES: ImageSourcePropType[] = [
+  require("../assets/landing/landing-1.jpg"),
+  require("../assets/landing/landing-2.jpg"),
+];
+const HERO_STORAGE_KEY = "welcome:heroIndex";
 
 export default function Welcome() {
   const router = useRouter();
-  const logoOpacity = useRef(new Animated.Value(0)).current;
-  const logoTranslate = useRef(new Animated.Value(20)).current;
+  const heroOpacity = useRef(new Animated.Value(0)).current;
   const contentOpacity = useRef(new Animated.Value(0)).current;
 
-  // Corporate logo-reveal on first render — quick fade-and-rise (~1.4s total),
-  // followed by the marketing copy + CTA fading in. Reduces jankiness of
-  // showing raw text before the logo settles.
+  // Start with a sensible default so we never render a black hero while
+  // AsyncStorage resolves; then swap once we know the true next index.
+  const [heroIdx, setHeroIdx] = useState<number>(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const raw = await AsyncStorage.getItem(HERO_STORAGE_KEY);
+        const prev = raw == null ? -1 : Number(raw);
+        const next = ((Number.isFinite(prev) ? prev : -1) + 1) % HERO_IMAGES.length;
+        if (!cancelled) setHeroIdx(next);
+        await AsyncStorage.setItem(HERO_STORAGE_KEY, String(next));
+      } catch {
+        // If storage fails, fall back to a random pick so we still alternate visually.
+        if (!cancelled) setHeroIdx(Math.floor(Math.random() * HERO_IMAGES.length));
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Fade the hero in first, then the CTA row. Feels premium and lets the
+  // artwork breathe for a beat before we push the user toward an action.
   useEffect(() => {
     Animated.sequence([
-      Animated.parallel([
-        Animated.timing(logoOpacity, { toValue: 1, duration: 600, useNativeDriver: true }),
-        Animated.timing(logoTranslate, { toValue: 0, duration: 600, useNativeDriver: true }),
-      ]),
-      Animated.timing(contentOpacity, { toValue: 1, duration: 500, delay: 250, useNativeDriver: true }),
+      Animated.timing(heroOpacity, {
+        toValue: 1,
+        duration: 550,
+        useNativeDriver: true,
+      }),
+      Animated.timing(contentOpacity, {
+        toValue: 1,
+        duration: 500,
+        delay: 150,
+        useNativeDriver: true,
+      }),
     ]).start();
-  }, [logoOpacity, logoTranslate, contentOpacity]);
+  }, [heroOpacity, contentOpacity]);
 
   return (
     <View style={styles.container}>
-      <Image
-        source={{
-          uri: "https://images.unsplash.com/photo-1766153550988-121007d31002?crop=entropy&cs=srgb&fm=jpg&w=1600&q=85",
-        }}
-        style={styles.bg}
-      />
-      <LinearGradient
-        colors={["rgba(10,10,11,0.75)", "rgba(10,10,11,0.92)", "rgba(10,10,11,1)"]}
-        style={StyleSheet.absoluteFill}
-      />
-
-      <SafeAreaView style={styles.content} edges={["top", "bottom"]}>
-        <Animated.View
-          style={{
-            opacity: logoOpacity,
-            transform: [{ translateY: logoTranslate }],
-            alignItems: "center",
-            paddingTop: Platform.OS === "web" ? spacing.lg : 0,
-          }}
+      <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
+        <ScrollView
+          contentContainerStyle={styles.scroll}
+          showsVerticalScrollIndicator={false}
+          bounces={false}
         >
-          <ReelConnectionLogo size={112} />
-        </Animated.View>
+          {/* Hero image - already branded with "Reel Chemistry" + tagline */}
+          <Animated.View style={[styles.heroWrap, { opacity: heroOpacity }]}>
+            <Image
+              source={HERO_IMAGES[heroIdx]}
+              style={styles.hero}
+              resizeMode="cover"
+              accessibilityLabel="Reel Chemistry — Dating for Media & Entertainment Pros"
+            />
+          </Animated.View>
 
-        <Animated.View style={[styles.middle, { opacity: contentOpacity }]}>
-          <Text style={styles.title}>Where creatives find{"\n"}their people.</Text>
-          <Text style={styles.subtitle}>
-            {`A community space for filmmakers, editors, photographers, and the crews behind the lens.\n\nLive in PA, TX, GA, CA, NY, and IL. More cities coming soon.`}
-          </Text>
-        </Animated.View>
-
-        <Animated.View style={[styles.bottom, { opacity: contentOpacity }]}>
-          <Button
-            testID="welcome-get-started-btn"
-            label="Create an account"
-            onPress={() => router.push("/register")}
-            fullWidth
-          />
-          <View style={{ height: 12 }} />
-          <Button
-            testID="welcome-signin-btn"
-            label="I already have an account"
-            variant="secondary"
-            onPress={() => router.push("/login")}
-            fullWidth
-          />
-          <Text
-            style={styles.footer}
-            onPress={() => router.push("/terms")}
-            testID="welcome-terms-link"
-          >
-            By continuing you agree to our{" "}
-            <Text style={{ color: colors.accent, textDecorationLine: "underline" }}>
-              Terms & Privacy
+          {/* CTA panel — no duplicate tagline; the hero image already carries
+              the value prop ("Dating for Media & Entertainment Pros"). */}
+          <Animated.View style={[styles.ctaPanel, { opacity: contentOpacity }]}>
+            <Text style={styles.availability}>
+              Live in PA · TX · GA · CA · NY · IL. More cities coming soon.
             </Text>
-            .
-          </Text>
-        </Animated.View>
+
+            <View style={styles.buttons}>
+              <Button
+                testID="welcome-get-started-btn"
+                label="Create an account"
+                onPress={() => router.push("/register")}
+                fullWidth
+              />
+              <View style={{ height: 12 }} />
+              <Button
+                testID="welcome-signin-btn"
+                label="I already have an account"
+                variant="secondary"
+                onPress={() => router.push("/login")}
+                fullWidth
+              />
+              <Text
+                style={styles.footer}
+                onPress={() => router.push("/terms")}
+                testID="welcome-terms-link"
+              >
+                By continuing you agree to our{" "}
+                <Text style={styles.footerLink}>Terms & Privacy</Text>.
+              </Text>
+            </View>
+          </Animated.View>
+        </ScrollView>
       </SafeAreaView>
     </View>
   );
@@ -92,36 +127,49 @@ export default function Welcome() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
-  bg: {
-    ...StyleSheet.absoluteFillObject,
+  safe: { flex: 1 },
+  scroll: {
+    flexGrow: 1,
+    paddingBottom: spacing.xl,
+  },
+  heroWrap: {
+    width: "100%",
+    // Match landing-2's aspect (1024:900 ≈ 1.14:1) — the taller of the two
+    // source images. This guarantees landing-2's "Media & Entertainment Pros"
+    // tagline never gets cropped. landing-1 (1.33:1) picks up only a tiny
+    // side-crop of the empty city skyline, and its tagline stays intact too.
+    aspectRatio: 1024 / 900,
+    position: "relative",
+  },
+  hero: {
     width: "100%",
     height: "100%",
-    opacity: 0.35,
   },
-  content: {
-    flex: 1,
+  ctaPanel: {
     paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.xl,
-    justifyContent: "space-between",
+    paddingTop: spacing.lg,
+    gap: spacing.sm,
+    maxWidth: 560,
+    width: "100%",
+    alignSelf: "center",
   },
-  middle: { gap: spacing.md, maxWidth: 560 },
-  title: {
-    ...typography.display,
-    fontSize: 40,
-    lineHeight: 46,
+  availability: {
+    ...typography.caption,
+    color: colors.textDim,
+    textAlign: "center",
   },
-  subtitle: {
-    ...typography.body,
-    fontSize: 16,
-    lineHeight: 24,
-    color: colors.textSecondary,
-    maxWidth: 480,
+  buttons: {
+    marginTop: spacing.md,
+    gap: spacing.sm,
   },
-  bottom: { gap: spacing.sm, maxWidth: 520, width: "100%", alignSelf: "center" },
   footer: {
     ...typography.caption,
     textAlign: "center",
     marginTop: spacing.md,
     color: colors.textDim,
+  },
+  footerLink: {
+    color: colors.accent,
+    textDecorationLine: "underline",
   },
 });

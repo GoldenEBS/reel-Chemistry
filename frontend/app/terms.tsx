@@ -4,7 +4,7 @@ import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-nati
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
-import ReelConnectionLogo from "../src/components/ReelConnectionLogo";
+import ReelChemistryLogo from "../src/components/ReelChemistryLogo";
 import { colors, spacing, typography } from "../src/theme";
 
 export default function TermsScreen() {
@@ -25,17 +25,17 @@ export default function TermsScreen() {
       </View>
 
       <ScrollView contentContainerStyle={styles.scroll}>
-        <ReelConnectionLogo size={72} variant="wordmark" style={{ alignSelf: "center", marginBottom: spacing.lg }} />
+        <ReelChemistryLogo size={72} variant="wordmark" style={{ alignSelf: "center", marginBottom: spacing.lg }} />
 
         <Text style={typography.h1}>Terms of Service & Privacy Policy</Text>
         <Text style={styles.meta}>Effective June 2026 · Version 1.0</Text>
 
         <Section title="1. Who we are">
           <P>
-            Reel Connection is an application-based community for people working in
+            Reel Chemistry is an application-based community for people working in
             film, television, streaming, commercial, music-video, animation, and
-            adjacent creative industries. "We", "our", and "Reel Connection" refer
-            to Reel Connection LLC and its officers. "You" refers to any person who
+            adjacent creative industries. "We", "our", and "Reel Chemistry" refer
+            to Reel Chemistry LLC and its officers. "You" refers to any person who
             creates an account or accesses the service.
           </P>
         </Section>
@@ -43,7 +43,7 @@ export default function TermsScreen() {
         <Section title="2. Eligibility">
           <P>
             You must be at least 18 years old and legally able to enter into a
-            binding contract in your jurisdiction. Reel Connection is not intended
+            binding contract in your jurisdiction. Reel Chemistry is not intended
             for minors. If we discover an account belongs to a person under 18, we
             will delete it without notice or refund.
           </P>
@@ -59,7 +59,7 @@ export default function TermsScreen() {
         </Section>
 
         <Section title="4. Community standards">
-          <P>Reel Connection is a professional-community first. You agree not to:</P>
+          <P>Reel Chemistry is a professional-community first. You agree not to:</P>
           <Bullet>
             harass, threaten, stalk, or dox any user, whether on the platform or
             elsewhere as a result of contact made here
@@ -84,7 +84,7 @@ export default function TermsScreen() {
 
         <Section title="5. AI moderation — how it works">
           <P>
-            To keep the community safe, Reel Connection uses automated
+            To keep the community safe, Reel Chemistry uses automated
             classifiers powered by third-party AI services (currently Gemini via
             Emergent Integrations) to review private text messages for hostile
             tone, threats, harassment, and sustained use of aggressive language
@@ -95,7 +95,7 @@ export default function TermsScreen() {
             Our AI only flags patterns of abuse. It does not read messages for
             marketing, ad targeting, or profile-building purposes. Human
             moderators only review a conversation after it has been flagged by the
-            classifier or reported by a user. By using Reel Connection you consent
+            classifier or reported by a user. By using Reel Chemistry you consent
             to this automated review as a condition of participation.
           </P>
         </Section>
@@ -113,7 +113,7 @@ export default function TermsScreen() {
 
         <Section title="7. Paid features & subscriptions">
           <P>
-            Reel Connection offers optional paid tiers (Plus and Premium) and
+            Reel Chemistry offers optional paid tiers (Plus and Premium) and
             paid promotional slots (weekly Newsletter listings at a flat $50 per
             listing per week, non-prorated). All charges are processed by Stripe.
             Grandfathered pricing (Founding 500 and Second 500 Plus tiers) is
@@ -155,7 +155,7 @@ export default function TermsScreen() {
           <P>
             You retain full ownership of any content you upload (photos, voice
             tags, video tags, prompt answers, newsletter flyers, portfolio
-            links). By uploading, you grant Reel Connection a non-exclusive,
+            links). By uploading, you grant Reel Chemistry a non-exclusive,
             worldwide, royalty-free license to display that content within the
             service for the sole purpose of operating the platform. This license
             terminates when you delete the content or your account.
@@ -194,7 +194,7 @@ export default function TermsScreen() {
 
         <Section title="13. Disclaimers">
           <P>
-            Reel Connection is provided "as is". We make no representations that
+            Reel Chemistry is provided "as is". We make no representations that
             you will find a match, a job, a collaborator, or a friend on the
             platform. Introductions made here are your responsibility to vet.
             Meet in public. Do not send money to people you have not met in
@@ -219,7 +219,7 @@ export default function TermsScreen() {
           </P>
         </Section>
 
-        <Text style={styles.footer}>Last updated June 2026 · Reel Connection LLC</Text>
+        <Text style={styles.footer}>Last updated June 2026 · Reel Chemistry LLC</Text>
       </ScrollView>
     </SafeAreaView>
   );

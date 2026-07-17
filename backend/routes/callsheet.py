@@ -261,7 +261,7 @@ async def suggest_venue(match_id: str, current: User = Depends(get_current_user)
     if same_city:
         msg = f"You're both in {p1.get('city')}, {p1.get('state')} — pick a neutral venue you both love."
     else:
-        msg = f"Halfway between {p1.get('state')} and {p2.get('state')}. A Reel Connection sponsor venue will appear here once we launch partnerships."
+        msg = f"Halfway between {p1.get('state')} and {p2.get('state')}. A Reel Chemistry sponsor venue will appear here once we launch partnerships."
     return {
         "match_id": match_id,
         "same_city": same_city,

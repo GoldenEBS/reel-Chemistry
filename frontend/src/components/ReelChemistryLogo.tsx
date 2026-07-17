@@ -3,29 +3,36 @@ import { StyleSheet, Text, View, ViewStyle } from "react-native";
 import { colors } from "../theme";
 
 /**
- * Reel Connection wordmark logo.
+ * Reel Chemistry wordmark logo.
  *
- * Design language:
- *   R · C           ← italic monogram, cream on charcoal, in a rounded square
- *   R E E L         ← primary letterspaced wordmark
- *   ─ C O N N E C T I O N ─  ← secondary line with a hair rule on either side
+ * Text-only fallback logo that matches the visual language of the branded
+ * hero images (crimson-red highlight, cream lettering) without shipping
+ * a raster asset. Used anywhere in the app that needs a small mark:
+ *   - login/register headers
+ *   - terms of service header
+ *   - moderator dashboards, email templates
  *
- * Reads as a corporate lockup — no clipart, no drop shadows, no gradients.
- * Colors pulled from the app theme so light-mode auto-inverts later.
+ * The full branded hero image (with the heart-and-reel emblem + skyline)
+ * lives at /assets/landing/ and is used on the welcome screen.
  *
  * Variants:
- *   - "full"  (default) — monogram + wordmark + connection line
- *   - "mark"  — just the monogram square (used inside the app: nav header, splash mid-animation)
- *   - "wordmark" — text-only lockup (used in email/footer/legal)
+ *   - "full"      (default) — mark + wordmark stacked
+ *   - "mark"      — just the "R·C" monogram square
+ *   - "wordmark"  — text-only "REEL CHEMISTRY" lockup (no monogram)
  */
 type Props = {
   size?: number;
   variant?: "full" | "mark" | "wordmark";
-  tint?: string;  // override for light-mode
+  tint?: string; // override for light-mode
   style?: ViewStyle;
 };
 
-export default function ReelConnectionLogo({ size = 96, variant = "full", tint, style }: Props) {
+export default function ReelChemistryLogo({
+  size = 96,
+  variant = "full",
+  tint,
+  style,
+}: Props) {
   const primary = tint || colors.textPrimary;
   const accent = colors.accent;
 
@@ -77,7 +84,14 @@ export default function ReelConnectionLogo({ size = 96, variant = "full", tint, 
         REEL
       </Text>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-        <View style={{ width: wordmarkSize * 0.9, height: 1, backgroundColor: accent, opacity: 0.6 }} />
+        <View
+          style={{
+            width: wordmarkSize * 0.9,
+            height: 1,
+            backgroundColor: accent,
+            opacity: 0.6,
+          }}
+        />
         <Text
           style={{
             color: primary,
@@ -86,9 +100,16 @@ export default function ReelConnectionLogo({ size = 96, variant = "full", tint, 
             letterSpacing: wordmarkSize * 0.32,
           }}
         >
-          CONNECTION
+          CHEMISTRY
         </Text>
-        <View style={{ width: wordmarkSize * 0.9, height: 1, backgroundColor: accent, opacity: 0.6 }} />
+        <View
+          style={{
+            width: wordmarkSize * 0.9,
+            height: 1,
+            backgroundColor: accent,
+            opacity: 0.6,
+          }}
+        />
       </View>
     </View>
   );

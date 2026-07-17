@@ -32,7 +32,7 @@ async def update_my_profile(payload: ProfileUpdateRequest, current: User = Depen
     if "state" in update_data and update_data["state"] not in ALLOWED_STATE_CODES:
         raise HTTPException(
             status_code=400,
-            detail=f"Reel Connection is currently available in: {', '.join(ALLOWED_STATE_CODES)}.",
+            detail=f"Reel Chemistry is currently available in: {', '.join(ALLOWED_STATE_CODES)}.",
         )
 
     if "city" in update_data or "state" in update_data:

@@ -1,4 +1,4 @@
-"""Static reference data and business rules for Reel Connection.
+"""Static reference data and business rules for Reel Chemistry.
 
 Pure module — no imports from other project modules, no side effects.
 """

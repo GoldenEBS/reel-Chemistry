@@ -193,7 +193,7 @@ async def match_icebreakers(match_id: str, user: Dict[str, Any] = Depends(_requi
 
     system = (
         "You write short opening messages for a dating/friendship/collaboration app "
-        "for media-production and entertainment creatives called Reel Connection. "
+        "for media-production and entertainment creatives called Reel Chemistry. "
         "Your job is to give exactly 3 icebreakers a user can tap-to-send. "
         "Rules: each icebreaker MUST be under 140 characters, feel like a real DM (never robotic), "
         "reference something specific from either profile when possible, avoid generic openers "
@@ -283,7 +283,7 @@ async def moderation_draft(payload: DraftIn, mod: Dict[str, Any] = Depends(_requ
     if len(payload.context) > 8000:
         raise HTTPException(status_code=400, detail="Context too long")
     system = (
-        "You draft short moderator responses on Reel Connection, a professional-community "
+        "You draft short moderator responses on Reel Chemistry, a professional-community "
         f"app. Tone: {payload.tone or 'firm and kind'}. Keep it under 3 sentences. "
         "Never quote the offending message verbatim. Address the behavior, name the "
         "policy that was violated in general terms, state the outcome (warning / "
@@ -325,7 +325,7 @@ async def moderation_summarize(payload: SummarizeIn, mod: Dict[str, Any] = Depen
 # ---------------------------------------------------------------------
 
 REEL_AI_SYSTEM = (
-    "You are Reel AI, the in-app assistant for Reel Connection — a community app "
+    "You are Reel AI, the in-app assistant for Reel Chemistry — a community app "
     "for media-production and entertainment creatives (film, TV, commercial, "
     "streaming, music-video, animation, live events). You help users with:\n"
     "- Reading/rewriting their profile prompts\n"

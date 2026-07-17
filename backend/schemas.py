@@ -1,4 +1,4 @@
-"""Pydantic models for Reel Connection API.
+"""Pydantic models for Reel Chemistry API.
 
 All request/response models used across route modules live here so route
 files can stay small and focused on their business logic.

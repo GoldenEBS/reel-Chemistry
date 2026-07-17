@@ -1,4 +1,4 @@
-"""Reel Connection API — application bootstrap.
+"""Reel Chemistry API — application bootstrap.
 
 All business logic lives in separate modules to keep this file thin and
 keep future features easy to slot in without merge-conflict headaches:
@@ -40,7 +40,7 @@ from seed_data import seed_database
 
 
 # --- App + rate limiter --------------------------------------------------
-app = FastAPI(title="Reel Connection API")
+app = FastAPI(title="Reel Chemistry API")
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
@@ -54,7 +54,7 @@ api_router = APIRouter(prefix="/api")
 
 @api_router.get("/")
 async def root():
-    return {"service": "Reel Connection API", "status": "ok"}
+    return {"service": "Reel Chemistry API", "status": "ok"}
 
 
 # Register endpoint modules on the main /api router
@@ -141,7 +141,7 @@ async def on_startup():
     except Exception as e:
         logger.warning(f"Social bootstrap warning: {e}")
 
-    logger.info("Reel Connection API started and seeded.")
+    logger.info("Reel Chemistry API started and seeded.")
 
 
 @app.on_event("shutdown")

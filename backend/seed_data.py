@@ -188,7 +188,7 @@ async def seed_demo_users():
 
         await db.users.insert_one({
             "user_id": user_id,
-            "email": f"{profile['name'].lower().replace(' ', '.')}@reelconnection.demo",
+            "email": f"{profile['name'].lower().replace(' ', '.')}@reelchemistry.demo",
             "name": profile["name"],
             "auth_provider": "demo",
             "is_demo": True,
