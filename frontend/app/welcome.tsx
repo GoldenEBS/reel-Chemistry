@@ -12,6 +12,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 import Button from "../src/components/Button";
+import { api } from "../src/api";
 import { colors, spacing, typography } from "../src/theme";
 
 // Branded hero images (already contain the "Reel Chemistry" logo + tagline).
@@ -31,6 +32,29 @@ export default function Welcome() {
   // Start with a sensible default so we never render a black hero while
   // AsyncStorage resolves; then swap once we know the true next index.
   const [heroIdx, setHeroIdx] = useState<number>(0);
+
+  // Waitlist gating: until 100 users sign up, "Create an account" is routed
+  // to the waitlist screen instead of registration. Default to `true` so
+  // brand new visitors always land on the waitlist even if the status call
+  // hasn't returned yet — safer than accidentally letting them slip past.
+  const [waitlistOpen, setWaitlistOpen] = useState<boolean>(true);
+
+  // Fetch waitlist status once on mount. If the API is unreachable we keep
+  // the safe default (waitlist open).
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .get<{ is_full: boolean; total: number; cap: number }>("/waitlist/status")
+      .then((res) => {
+        if (!cancelled) setWaitlistOpen(!res.data.is_full);
+      })
+      .catch(() => {
+        // Silent — keep default (waitlist open)
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -97,8 +121,10 @@ export default function Welcome() {
             <View style={styles.buttons}>
               <Button
                 testID="welcome-get-started-btn"
-                label="Create an account"
-                onPress={() => router.push("/register")}
+                label={waitlistOpen ? "Join the waitlist" : "Create an account"}
+                onPress={() =>
+                  router.push(waitlistOpen ? "/waitlist" : "/register")
+                }
                 fullWidth
               />
               <View style={{ height: 12 }} />

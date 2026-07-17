@@ -35,6 +35,7 @@ from routes import (
     profiles as profiles_routes,
     reference as reference_routes,
     safety as safety_routes,
+    waitlist as waitlist_routes,
 )
 from seed_data import seed_database
 
@@ -68,6 +69,7 @@ for module in (
     callsheet_routes,
     photos_routes,
     membership_routes,
+    waitlist_routes,
 ):
     api_router.include_router(module.router)
 
@@ -126,6 +128,9 @@ async def on_startup():
         await db.crew_tags.create_index("b_user_id")
         await db.profile_views.create_index([("viewer_id", 1), ("viewed_id", 1)], unique=True)
         await db.profile_views.create_index([("viewed_id", 1), ("viewed_at", -1)])
+        # Waitlist indexes — email must be unique so double-signups return the same slot
+        await db.waitlist.create_index("email", unique=True)
+        await db.waitlist.create_index("position")
     except Exception as e:
         logger.warning(f"Index creation warning (non-fatal): {e}")
 

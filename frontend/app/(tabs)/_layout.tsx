@@ -1,11 +1,19 @@
 import React from "react";
 import { Tabs, useRouter } from "expo-router";
+import { BottomTabBarProps } from "@react-navigation/bottom-tabs";
 import { Ionicons } from "@expo/vector-icons";
-import { Image, Platform, StyleSheet, View } from "react-native";
+import {
+  Image,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { BlurView } from "expo-blur";
 import { colors } from "../../src/theme";
 
-// Tab bar icons — 22pt Ionicons keeps them balanced with the emblem tile.
+// Tab bar icons — 22pt Ionicons keeps them balanced with the labels.
 const TabIconAgency = ({ color }: { color: string }) => (
   <Ionicons name="sparkles-outline" size={22} color={color} />
 );
@@ -17,16 +25,6 @@ const TabIconMatches = ({ color }: { color: string }) => (
 );
 const TabIconProfile = ({ color }: { color: string }) => (
   <Ionicons name="person-outline" size={22} color={color} />
-);
-// The Reel AI icon is the branded heart-and-reel emblem (always red — no
-// tint override) so it visually reads as the app's mascot rather than a
-// generic nav item.
-const TabIconReelAi = () => (
-  <Image
-    source={require("../../assets/reel-chemistry-emblem-256.png")}
-    style={{ width: 26, height: 26 }}
-    resizeMode="contain"
-  />
 );
 
 const TabBg = () =>
@@ -41,24 +39,92 @@ const TabBg = () =>
     />
   );
 
-export default function TabsLayout() {
+/**
+ * Custom tab bar with a persistent red "REEL AI" strip immediately above the
+ * standard tab items. Rendered by hand (rather than composing
+ * @react-navigation's BottomTabBar) so we don't need a NavigationContainer
+ * theme context and so the strip stays in sync with safe-area layout.
+ */
+function TabBarWithReelAi({ state, descriptors, navigation }: BottomTabBarProps) {
   const router = useRouter();
+  return (
+    <View style={styles.tabBarStack} pointerEvents="box-none">
+      {/* Red Reel AI strip */}
+      <Pressable
+        testID="reel-ai-bar"
+        onPress={() => router.push("/reel-ai")}
+        accessibilityRole="button"
+        accessibilityLabel="Open Reel AI"
+        style={({ pressed }) => [
+          styles.reelAiBar,
+          pressed && { opacity: 0.85 },
+        ]}
+      >
+        <Image
+          source={require("../../assets/reel-chemistry-emblem-256.png")}
+          style={styles.reelAiEmblem}
+          resizeMode="contain"
+        />
+        <Text style={styles.reelAiText}>REEL AI</Text>
+      </Pressable>
 
+      {/* Standard tab items */}
+      <View style={styles.tabRow}>
+        {TabBg()}
+        {state.routes.map((route, index) => {
+          const isFocused = state.index === index;
+          const { options } = descriptors[route.key];
+          const label = (options.title ?? route.name) as string;
+          const IconEl = options.tabBarIcon
+            ? options.tabBarIcon({
+                focused: isFocused,
+                color: isFocused ? colors.accent : colors.textMuted,
+                size: 22,
+              })
+            : null;
+          const onPress = () => {
+            const event = navigation.emit({
+              type: "tabPress",
+              target: route.key,
+              canPreventDefault: true,
+            });
+            if (!isFocused && !event.defaultPrevented) {
+              navigation.navigate(route.name as never);
+            }
+          };
+          return (
+            <Pressable
+              key={route.key}
+              onPress={onPress}
+              android_ripple={{ color: "rgba(255,255,255,0.05)" }}
+              accessibilityRole="button"
+              accessibilityLabel={label}
+              accessibilityState={isFocused ? { selected: true } : {}}
+              style={styles.tabItem}
+            >
+              {IconEl}
+              <Text
+                style={[
+                  styles.tabLabel,
+                  { color: isFocused ? colors.accent : colors.textMuted },
+                ]}
+                numberOfLines={1}
+              >
+                {label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
+
+export default function TabsLayout() {
   return (
     <Tabs
-      screenOptions={{
-        headerShown: false,
-        tabBarActiveTintColor: colors.accent,
-        tabBarInactiveTintColor: colors.textMuted,
-        tabBarStyle: styles.tabBar,
-        tabBarBackground: TabBg,
-        tabBarLabelStyle: {
-          fontSize: 10,
-          fontWeight: "600",
-          letterSpacing: 1.1,
-          textTransform: "uppercase",
-        },
-      }}
+      tabBar={(props) => <TabBarWithReelAi {...props} />}
+      screenOptions={{ headerShown: false }}
     >
       <Tabs.Screen name="discover" options={{ title: "Agency", tabBarIcon: TabIconAgency }} />
       <Tabs.Screen
@@ -70,36 +136,63 @@ export default function TabsLayout() {
         options={{ title: "Rehearsal", tabBarIcon: TabIconMatches }}
       />
       <Tabs.Screen name="me" options={{ title: "Profile", tabBarIcon: TabIconProfile }} />
-      {/* Reel AI sits to the right of Profile. The screen itself is
-          `/reel-ai` (outside the tab group so it can present modally);
-          we intercept the tab press to push there instead of navigating
-          to the placeholder redirect. */}
-      <Tabs.Screen
-        name="reel-ai-tab"
-        options={{
-          title: "Reel AI",
-          tabBarIcon: TabIconReelAi,
-        }}
-        listeners={{
-          tabPress: (e) => {
-            e.preventDefault();
-            router.push("/reel-ai");
-          },
-        }}
-      />
     </Tabs>
   );
 }
 
+const REEL_AI_BAR_HEIGHT = 40;
+const TAB_ROW_HEIGHT = 72;
+
 const styles = StyleSheet.create({
-  tabBar: {
+  tabBarStack: {
     position: "absolute",
-    height: 72,
+    left: 0,
+    right: 0,
+    bottom: 0,
+  },
+  reelAiBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    height: REEL_AI_BAR_HEIGHT,
+    backgroundColor: "#C1272D",
+    borderTopWidth: 1,
+    borderTopColor: "rgba(255,255,255,0.06)",
+  },
+  reelAiEmblem: {
+    width: 22,
+    height: 22,
+    backgroundColor: "#F5EFE1",
+    borderRadius: 11,
+    padding: 2,
+  },
+  reelAiText: {
+    color: "#F5EFE1",
+    fontSize: 12,
+    fontWeight: "700",
+    letterSpacing: 2.4,
+  },
+  tabRow: {
+    flexDirection: "row",
+    height: TAB_ROW_HEIGHT,
     borderTopWidth: 1,
     borderTopColor: "rgba(255,255,255,0.08)",
-    backgroundColor: "transparent",
     paddingTop: 8,
     paddingBottom: Platform.OS === "ios" ? 22 : 12,
-    elevation: 0,
+    // Fallback bg for platforms without BlurView; TabBg covers it visually
+    backgroundColor: "rgba(10,10,11,0.95)",
+  },
+  tabItem: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 4,
+  },
+  tabLabel: {
+    fontSize: 10,
+    fontWeight: "600",
+    letterSpacing: 1.1,
+    textTransform: "uppercase",
   },
 });

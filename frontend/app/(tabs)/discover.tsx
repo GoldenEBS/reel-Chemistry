@@ -223,47 +223,57 @@ export default function Discover() {
             onPress={() => router.push(`/user/${current.user_id}`)}
             style={styles.card}
           >
-            {photoUri ? (
-              <Image source={{ uri: photoUri }} style={styles.cardImg} />
-            ) : (
-              <View style={[styles.cardImg, { backgroundColor: colors.surface, alignItems: "center", justifyContent: "center" }]}>
-                <Ionicons name="person" size={80} color={colors.textDim} />
-              </View>
-            )}
-            <LinearGradient
-              colors={["transparent", "rgba(10,10,11,0.2)", "rgba(10,10,11,0.95)"]}
-              style={styles.gradient}
-            />
-            <View style={styles.cardContent}>
-              <IntentBadge intent={current.connection_intent} />
-              <View style={{ flexDirection: "row", alignItems: "flex-end", gap: spacing.sm, flexWrap: "wrap" }}>
-                <Text style={styles.cardName}>
-                  {current.name}
-                  {current.age ? <Text style={styles.cardAge}>, {current.age}</Text> : null}
-                </Text>
-                {current.genre ? <Text style={styles.cardGenre}>({current.genre})</Text> : null}
-              </View>
-              {current.location ? (
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-                  <Ionicons name="location-outline" size={14} color={colors.textSecondary} />
-                  <Text style={styles.cardMeta}>{current.location}</Text>
+            {/* Photo — the ONLY thing overlaid on the image is the
+                connection-intent badge (top-left). All other bio info
+                lives in the meta block below, per user's request. */}
+            <View style={styles.cardPhoto}>
+              {photoUri ? (
+                <Image source={{ uri: photoUri }} style={styles.cardImg} />
+              ) : (
+                <View
+                  style={[
+                    styles.cardImg,
+                    {
+                      backgroundColor: colors.surface,
+                      alignItems: "center",
+                      justifyContent: "center",
+                    },
+                  ]}
+                >
+                  <Ionicons name="person" size={80} color={colors.textDim} />
                 </View>
-              ) : null}
-              <View style={styles.cardChips}>
-                {current.roles?.slice(0, 3).map((r) => (
-                  <View key={r} style={styles.cardChip}>
-                    <Text style={styles.cardChipText}>{r}</Text>
-                  </View>
-                ))}
+              )}
+              <View style={styles.intentBadgeSlot} pointerEvents="none">
+                <IntentBadge intent={current.connection_intent} />
               </View>
-              {current.bio ? (
-                <Text style={styles.cardBio} numberOfLines={2}>
-                  {current.bio}
-                </Text>
-              ) : null}
+            </View>
+
+            {/* Meta block BELOW the photo: name · city · primary role */}
+            <View style={styles.cardMetaBlock}>
+              <Text style={styles.cardName} numberOfLines={1}>
+                {current.name}
+              </Text>
+              <View style={styles.cardMetaRow}>
+                {current.location ? (
+                  <View style={styles.cardMetaItem}>
+                    <Ionicons
+                      name="location-outline"
+                      size={13}
+                      color={colors.textSecondary}
+                    />
+                    <Text style={styles.cardMetaText}>{current.location}</Text>
+                  </View>
+                ) : null}
+                {current.roles?.[0] ? (
+                  <View style={styles.cardMetaItem}>
+                    <Text style={styles.cardMetaDot}>·</Text>
+                    <Text style={styles.cardMetaText}>{current.roles[0]}</Text>
+                  </View>
+                ) : null}
+              </View>
               <View style={styles.tapHint}>
-                <Ionicons name="chevron-up" size={14} color={colors.textMuted} />
-                <Text style={{ color: colors.textMuted, fontSize: 12, letterSpacing: 1 }}>TAP TO VIEW FULL PROFILE</Text>
+                <Ionicons name="chevron-up" size={12} color={colors.textMuted} />
+                <Text style={styles.tapHintText}>TAP TO VIEW FULL PROFILE</Text>
               </View>
             </View>
           </Pressable>
@@ -724,38 +734,63 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
   },
+  cardPhoto: {
+    flex: 1,
+    position: "relative",
+  },
   cardImg: { width: "100%", height: "100%" },
-  gradient: { ...StyleSheet.absoluteFillObject },
-  cardContent: {
+  intentBadgeSlot: {
     position: "absolute",
-    bottom: 0,
-    left: 0,
-    right: 0,
-    padding: spacing.lg,
-    gap: 8,
+    top: spacing.md,
+    left: spacing.md,
   },
-  cardName: { ...typography.h1, fontSize: 34, lineHeight: 38, color: colors.textPrimary },
-  cardAge: { ...typography.h1, fontSize: 26, color: colors.textSecondary, fontWeight: "400" },
-  cardGenre: {
-    fontFamily: "Georgia",
-    fontStyle: "italic",
+  cardMetaBlock: {
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.md,
+    gap: 4,
+    // Small hairline separator between photo and meta so the split reads clean
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border,
+    backgroundColor: colors.surface,
+  },
+  cardName: {
+    color: colors.textPrimary,
+    fontSize: 20,
+    fontWeight: "600",
+    letterSpacing: -0.2,
+  },
+  cardMetaRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    flexWrap: "wrap",
+    gap: 6,
+  },
+  cardMetaItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+  },
+  cardMetaText: {
+    color: colors.textSecondary,
+    fontSize: 13,
+    letterSpacing: 0.1,
+  },
+  cardMetaDot: {
     color: colors.textMuted,
-    fontSize: 16,
-    fontWeight: "300",
+    fontSize: 13,
   },
-  cardMeta: { color: colors.textSecondary, fontSize: 14 },
-  cardChips: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 6 },
-  cardChip: {
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: radius.pill,
-    backgroundColor: "rgba(255,255,255,0.1)",
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.15)",
+  tapHint: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    marginTop: 4,
   },
-  cardChipText: { color: colors.textPrimary, fontSize: 12, fontWeight: "500" },
-  cardBio: { color: colors.textSecondary, fontSize: 14, marginTop: 6, lineHeight: 20 },
-  tapHint: { flexDirection: "row", alignItems: "center", gap: 4, marginTop: 8, opacity: 0.8 },
+  tapHintText: {
+    color: colors.textMuted,
+    fontSize: 10,
+    letterSpacing: 1.4,
+    fontWeight: "600",
+  },
   actions: {
     flexDirection: "row",
     justifyContent: "center",
