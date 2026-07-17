@@ -4,7 +4,9 @@ import {
   Alert,
   Image,
   Linking,
+  Modal,
   Platform,
+  Pressable,
   ScrollView,
   StyleSheet,
   Switch,
@@ -17,11 +19,9 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter, useFocusEffect } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { api, Profile, SubscriptionSummary } from "../../src/api";
-import Button from "../../src/components/Button";
-import IntentBadge from "../../src/components/IntentBadge";
 import { CONNECTION_INTENTS, intentMeta } from "../../src/intents";
 import { useAuth } from "../../src/auth";
-import { colors, radius, spacing, typography } from "../../src/theme";
+import { colors, radius, spacing } from "../../src/theme";
 
 // Types for Phase C/F endpoints
 type Referral = {
@@ -39,12 +39,21 @@ const TIER_COLORS: Record<string, string> = {
   PREMIUM: "#B27CE8",
 };
 
-const TIER_TAGLINES: Record<string, string> = {
-  FREE: "Get on set. See who's here.",
-  PLUS: "Full access to the creative room.",
-  PREMIUM: "First look, first call, front row.",
-};
-
+/**
+ * Reel Chemistry — Profile ("Me") screen.
+ *
+ * Redesigned to a minimal, editorial layout:
+ *   - Ultra-thin top bar with a hamburger menu (top-right) — houses
+ *     membership, referral code, intent switcher, edit profile, sign out.
+ *   - Compact hero: photo + tight bio block (name/age/genre/location).
+ *   - A single hairline divider separates the hero from the info sections;
+ *     the AI companion emblem sits inline at the far right of that divider
+ *     row instead of floating.
+ *   - Bio + roles/industries rendered as inline dotted text (no chunky
+ *     pill chips) so the eye can scan without stopping.
+ *   - Quote of the day, favorite-quote input, trailer toggle, and interest
+ *     count are laid out with generous whitespace and lightweight typography.
+ */
 export default function Me() {
   const router = useRouter();
   const { user, logout } = useAuth();
@@ -58,6 +67,10 @@ export default function Me() {
   const [savingQuote, setSavingQuote] = useState(false);
   const [inTrailer, setInTrailer] = useState(false);
   const [loading, setLoading] = useState(true);
+
+  // UI state
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [intentSheetOpen, setIntentSheetOpen] = useState(false);
 
   useFocusEffect(
     useCallback(() => {
@@ -105,7 +118,7 @@ export default function Me() {
   const toggleTrailer = async () => {
     const next = !inTrailer;
     const confirm = next
-      ? "Go to Trailer? You'll be removed from the Agency. Existing chats stay open."
+      ? "Go to Trailer? You'll be hidden from the Agency. Existing chats stay open."
       : "Come back to the Agency?";
     const doIt = async () => {
       try {
@@ -129,7 +142,7 @@ export default function Me() {
     if (!referral) return;
     if (Platform.OS === "web" && typeof navigator !== "undefined" && (navigator as any).clipboard) {
       (navigator as any).clipboard.writeText(referral.referral_code);
-      Alert.alert("Copied", `Your referral code ${referral.referral_code} is on the clipboard`);
+      Alert.alert("Copied", `${referral.referral_code} is on your clipboard`);
     } else {
       Alert.alert("Your referral code", referral.referral_code);
     }
@@ -137,8 +150,7 @@ export default function Me() {
 
   const photo = profile?.photos?.[0]?.data || profile?.photos?.[0]?.url;
 
-  // Intent-change lock: server sets intent_locked_until on any change. UI disables
-  // the other options while the lock is active and shows how many days remain.
+  // Intent lock
   const lockedUntilStr = profile?.intent_locked_until;
   const lockedUntil = lockedUntilStr ? new Date(lockedUntilStr) : null;
   const isIntentLocked = !!(lockedUntil && lockedUntil.getTime() > Date.now());
@@ -149,7 +161,7 @@ export default function Me() {
   const changeIntent = (id: string) => {
     if (!profile || profile.connection_intent === id) return;
     if (isIntentLocked) {
-      const msg = `Your intent is locked for ${daysUntilUnlock} more day${daysUntilUnlock !== 1 ? "s" : ""}. This gives your matches a stable signal about what you're here for.`;
+      const msg = `Your intent is locked for ${daysUntilUnlock} more day${daysUntilUnlock !== 1 ? "s" : ""}. This gives your matches a stable signal.`;
       if (Platform.OS === "web") window.alert(msg);
       else Alert.alert("Intent locked", msg);
       return;
@@ -159,204 +171,191 @@ export default function Me() {
       try {
         const { data } = await api.patch("/profile/intent", { connection_intent: id, confirmed: true });
         setProfile(data);
+        setIntentSheetOpen(false);
       } catch (e: any) {
         const detail = e?.response?.data?.detail;
-        const message =
-          typeof detail === "string"
-            ? detail
-            : detail?.message || "Try again.";
+        const message = typeof detail === "string" ? detail : detail?.message || "Try again.";
         Alert.alert("Couldn't update", message);
       }
     };
-    const msg = `Changing to ${label} will update who sees your profile and who can message you. Your intent will then be locked for 7 days. Continue?`;
+    const msg = `Change to ${label}? Your intent will then be locked for 7 days. Continue?`;
     if (Platform.OS === "web") {
       if (window.confirm(msg)) doChange();
     } else {
-      Alert.alert("Change connection intent?", msg, [
+      Alert.alert("Change intent?", msg, [
         { text: "Cancel", style: "cancel" },
         { text: "Continue", onPress: doChange },
       ]);
     }
   };
 
+  const openBillingPortal = async () => {
+    setMenuOpen(false);
+    try {
+      const { data } = await api.post<{ url: string }>("/portal/session");
+      if (Platform.OS === "web") window.location.href = data.url;
+      else Linking.openURL(data.url);
+    } catch (e: any) {
+      const d = e?.response?.data?.detail || "Try again.";
+      Alert.alert("Couldn't open portal", String(d));
+    }
+  };
+
+  // Compose one-line bio meta for the hero overlay: "Name, 29 · (Drama) · Austin, TX"
+  const bioMeta = profile
+    ? [
+        profile.age ? `${profile.age}` : null,
+        profile.genre ? `(${profile.genre})` : null,
+        profile.location || null,
+      ]
+        .filter(Boolean)
+        .join(" · ")
+    : "";
+
+  const rolesLine = (profile?.roles || []).join(" · ");
+  const industriesLine = (profile?.industries || []).join(" · ");
+
+  const currentIntent = profile?.connection_intent
+    ? intentMeta(profile.connection_intent)
+    : null;
+
   return (
     <SafeAreaView style={styles.container} edges={["top"]}>
-      <ScrollView contentContainerStyle={{ paddingBottom: 140 }} showsVerticalScrollIndicator={false}>
-        <View style={styles.header}>
-          <Text style={[typography.label, { color: colors.accent }]}>YOU</Text>
-          <Text style={typography.h2}>Profile</Text>
-        </View>
+      {/* Top bar: minimal, hamburger far right */}
+      <View style={styles.topBar}>
+        <Text style={styles.topBarTitle}>Profile</Text>
+        <TouchableOpacity
+          testID="me-menu-btn"
+          onPress={() => setMenuOpen(true)}
+          hitSlop={12}
+          style={styles.iconBtn}
+        >
+          <Ionicons name="menu" size={22} color={colors.textPrimary} />
+        </TouchableOpacity>
+      </View>
 
+      <ScrollView
+        contentContainerStyle={{ paddingBottom: 120 }}
+        showsVerticalScrollIndicator={false}
+      >
         {loading ? (
-          <ActivityIndicator color={colors.accent} style={{ marginTop: 60 }} />
+          <ActivityIndicator color={colors.accent} style={{ marginTop: 80 }} />
         ) : profile ? (
           <>
+            {/* Compact hero */}
             <View style={styles.heroCard}>
               {photo ? (
                 <Image source={{ uri: photo }} style={styles.heroImg} />
               ) : (
-                <View style={[styles.heroImg, { backgroundColor: colors.surface, alignItems: "center", justifyContent: "center" }]}>
-                  <Ionicons name="person" size={60} color={colors.textDim} />
+                <View
+                  style={[
+                    styles.heroImg,
+                    { alignItems: "center", justifyContent: "center", backgroundColor: colors.surface },
+                  ]}
+                >
+                  <Ionicons name="person" size={48} color={colors.textDim} />
                 </View>
               )}
+              <View style={styles.heroFade} />
               <View style={styles.heroOverlay}>
-          <IntentBadge intent={profile.connection_intent} size="md" />
-          <Text style={styles.heroName}>
-            {profile.name}
-            {profile.age ? <Text style={{ fontWeight: "400" }}>, {profile.age}</Text> : null}
-          </Text>
-          {profile.genre ? (
-            <Text style={{ fontFamily: "Georgia", fontStyle: "italic", color: colors.textSecondary, fontSize: 15, marginTop: 2 }}>
-              ({profile.genre})
-            </Text>
-          ) : null}
-                {profile.location ? (
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-                    <Ionicons name="location-outline" size={14} color={colors.textSecondary} />
-                    <Text style={{ color: colors.textSecondary, fontSize: 14 }}>{profile.location}</Text>
-                  </View>
-                ) : null}
+                <Text style={styles.heroName} numberOfLines={1}>
+                  {profile.name}
+                </Text>
+                {bioMeta ? <Text style={styles.heroBioLine}>{bioMeta}</Text> : null}
               </View>
             </View>
 
-            <View style={styles.section}>
-              <Text style={typography.label}>Email</Text>
-              <Text style={[typography.body, { color: colors.textPrimary, marginTop: 4 }]}>{user?.email}</Text>
-            </View>
-
-            {/* Membership card — links to full plans page */}
-            <View style={styles.section}>
-              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-                <Text style={typography.label}>Membership</Text>
-                {sub?.has_stripe_customer ? (
+            {/* Divider row with intent chip on left + AI emblem far right (non-floating) */}
+            <View style={styles.dividerRow}>
+              <View style={styles.dividerRowInner}>
+                {currentIntent ? (
                   <TouchableOpacity
-                    testID="me-open-portal"
-                    onPress={async () => {
-                      try {
-                        const { data } = await api.post<{ url: string }>("/portal/session");
-                        if (Platform.OS === "web") window.location.href = data.url;
-                        else Linking.openURL(data.url);
-                      } catch (e: any) {
-                        const d = e?.response?.data?.detail || "Try again.";
-                        Alert.alert("Couldn't open portal", String(d));
-                      }
-                    }}
+                    testID="me-intent-chip"
+                    onPress={() => setIntentSheetOpen(true)}
+                    activeOpacity={0.8}
+                    style={styles.intentChip}
                   >
-                    <Text style={{ color: colors.accent, fontSize: 12, fontWeight: "700", letterSpacing: 1 }}>
-                      MANAGE →
-                    </Text>
+                    <View
+                      style={[styles.intentDot, { backgroundColor: currentIntent.color }]}
+                    />
+                    <Text style={styles.intentChipLabel}>{currentIntent.label}</Text>
+                    <Ionicons
+                      name="chevron-down"
+                      size={12}
+                      color={colors.textMuted}
+                      style={{ marginLeft: 2 }}
+                    />
                   </TouchableOpacity>
-                ) : null}
-              </View>
-              <TouchableOpacity
-                testID="me-membership-card"
-                activeOpacity={0.85}
-                onPress={() => router.push("/plans")}
-                style={[
-                  styles.membershipCard,
-                  { borderColor: TIER_COLORS[sub?.membership_tier || "FREE"] + "66" },
-                ]}
-              >
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-                  <View
-                    style={[
-                      styles.membershipDot,
-                      { backgroundColor: TIER_COLORS[sub?.membership_tier || "FREE"] },
-                    ]}
-                  />
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.membershipTier}>
-                      {sub?.membership_tier || "FREE"}
-                      {sub?.role && sub.role !== "USER" ? (
-                        <Text style={styles.membershipRole}>  ·  {sub.role}</Text>
-                      ) : null}
-                    </Text>
-                    <Text style={styles.membershipTagline}>
-                      {TIER_TAGLINES[sub?.membership_tier || "FREE"]}
-                    </Text>
-                  </View>
-                  <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
-                </View>
-                {sub?.subscription_status && sub.subscription_status !== "inactive" ? (
-                  <Text style={styles.membershipStatus}>
-                    Status: {sub.subscription_status.replace("_", " ")}
-                    {sub.subscription?.grandfather_group && sub.subscription?.locked_in_price_cents
-                      ? ` · Locked at $${(sub.subscription.locked_in_price_cents / 100).toFixed(2)}`
-                      : ""}
-                  </Text>
                 ) : (
-                  <Text style={styles.membershipStatus}>
-                    {sub?.membership_tier === "FREE"
-                      ? "Founding Plus pricing available — see plans →"
-                      : "Tap to view all tiers"}
-                  </Text>
+                  <View />
                 )}
-                {sub?.lapse?.msg_visibility_locked || sub?.lapse?.account_locked ? (
-                  <Text style={[styles.membershipStatus, { color: "#E5484D", fontWeight: "700", marginTop: 4 }]}>
-                    {sub.lapse.account_locked
-                      ? "⚠ Account locked (6+ month lapse) — resubscribe to unlock"
-                      : "⚠ Incoming messages hidden (4+ month lapse)"}
-                  </Text>
-                ) : null}
-              </TouchableOpacity>
+                <TouchableOpacity
+                  testID="me-reel-ai-inline"
+                  onPress={() => router.push("/reel-ai")}
+                  activeOpacity={0.8}
+                  accessibilityLabel="Open Reel AI"
+                  style={styles.inlineAiChip}
+                >
+                  <Image
+                    source={require("../../assets/reel-chemistry-emblem-256.png")}
+                    style={{ width: 20, height: 20 }}
+                    resizeMode="contain"
+                  />
+                </TouchableOpacity>
+              </View>
+              <View style={styles.hairline} />
             </View>
 
-            {/* Quote of the Day (Phase C) — intent-driven */}
+            {/* Bio, roles, industries — inline, no chunky pills */}
+            {profile.bio ? (
+              <View style={styles.section}>
+                <Text style={styles.bioText}>{profile.bio}</Text>
+              </View>
+            ) : null}
+
+            {rolesLine || industriesLine ? (
+              <View style={styles.section}>
+                {rolesLine ? (
+                  <View style={styles.metaRow}>
+                    <Text style={styles.metaKey}>Roles</Text>
+                    <Text style={styles.metaVal}>{rolesLine}</Text>
+                  </View>
+                ) : null}
+                {industriesLine ? (
+                  <View style={styles.metaRow}>
+                    <Text style={styles.metaKey}>Industries</Text>
+                    <Text style={styles.metaVal}>{industriesLine}</Text>
+                  </View>
+                ) : null}
+                <View style={styles.metaRow}>
+                  <Text style={styles.metaKey}>Email</Text>
+                  <Text style={styles.metaVal}>{user?.email}</Text>
+                </View>
+              </View>
+            ) : null}
+
+            {/* Quote of the day — flat, quiet */}
             {quoteOfDay ? (
               <View style={styles.section}>
-                <Text style={typography.label}>Quote of the day</Text>
-                <View style={styles.quoteCard}>
-                  <Text style={styles.quoteText}>{`"${quoteOfDay.quote}"`}</Text>
-                  <Text style={styles.quoteAuthor}>— {quoteOfDay.author}</Text>
-                </View>
+                <Text style={styles.qodQuote}>{`"${quoteOfDay.quote}"`}</Text>
+                <Text style={styles.qodAuthor}>— {quoteOfDay.author}</Text>
               </View>
             ) : null}
 
-            {/* Referral / Crew Code (Phase F) */}
-            {referral ? (
-              <View style={styles.section}>
-                <Text style={typography.label}>Your referral code</Text>
-                <TouchableOpacity
-                  testID="me-copy-referral"
-                  onPress={copyReferral}
-                  activeOpacity={0.85}
-                  style={styles.referralCard}
-                >
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.referralCode}>{referral.referral_code}</Text>
-                    <Text style={styles.referralSub}>
-                      {referral.completed_referrals} referral{referral.completed_referrals === 1 ? "" : "s"} · {referral.referrals_needed} more for a free month
-                      {referral.free_month_credits > 0 ? `  ·  ${referral.free_month_credits} month${referral.free_month_credits === 1 ? "" : "s"} banked` : ""}
-                    </Text>
-                  </View>
-                  <Ionicons name="copy-outline" size={18} color={colors.accent} />
-                </TouchableOpacity>
-                <Text style={styles.helperText}>
-                  Anyone who signs up with your code is auto-tagged as crew.
-                </Text>
-              </View>
-            ) : null}
-
-            {/* Interest count (Phase C) */}
+            {/* Interest count — single-line metric, no big number card */}
             {interestCount !== null ? (
               <View style={styles.section}>
-                <Text style={typography.label}>{`On someone's call sheet`}</Text>
-                <View style={styles.statCard}>
-                  <Text style={styles.statNumber}>{interestCount}</Text>
-                <Text style={styles.statLabel}>
+                <Text style={styles.metricLine}>
+                  <Text style={styles.metricNumber}>{interestCount}</Text>
+                  {"  "}
                   {interestCount === 1 ? "person has" : "people have"} you on their Call Sheet
-                </Text>
-                </View>
-                <Text style={styles.helperText}>
-                  {`We show the count only — names stay private until they message you.`}
                 </Text>
               </View>
             ) : null}
 
-            {/* Favorite entertainment quote (Phase C) */}
+            {/* Favorite entertainment quote */}
             <View style={styles.section}>
-              <Text style={typography.label}>Your favorite entertainment quote</Text>
-              <Text style={styles.helperText}>A line from a film, song, or someone in the industry.</Text>
+              <Text style={styles.sectionLabel}>Your favorite entertainment quote</Text>
               <TextInput
                 testID="me-quote-input"
                 value={quoteText}
@@ -365,7 +364,7 @@ export default function Me() {
                 placeholderTextColor={colors.textMuted}
                 multiline
                 maxLength={500}
-                style={styles.quoteInput}
+                style={styles.textInput}
               />
               <TextInput
                 testID="me-quote-author-input"
@@ -374,273 +373,539 @@ export default function Me() {
                 placeholder="Who said it? (e.g. Casablanca, 1942)"
                 placeholderTextColor={colors.textMuted}
                 maxLength={100}
-                style={[styles.quoteInput, { minHeight: 44 }]}
+                style={[styles.textInput, { minHeight: 40 }]}
               />
               <TouchableOpacity
                 testID="me-save-quote"
                 onPress={saveFavoriteQuote}
                 disabled={savingQuote}
-                style={[styles.smallBtn, savingQuote && { opacity: 0.5 }]}
+                style={[styles.textLink, savingQuote && { opacity: 0.5 }]}
               >
-                <Text style={styles.smallBtnText}>{savingQuote ? "Saving…" : "Save quote"}</Text>
+                <Text style={styles.textLinkText}>{savingQuote ? "Saving…" : "Save quote"}</Text>
               </TouchableOpacity>
             </View>
 
-            {/* Go to Trailer (Phase C) */}
-            <View style={styles.section}>
-              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-                <View style={{ flex: 1 }}>
-                  <Text style={typography.label}>Go to Trailer</Text>
-                  <Text style={[styles.helperText, { marginTop: 2 }]}>
-                    Hide yourself from the Agency. Existing chats stay open — you just stop showing up in discovery.
-                  </Text>
-                </View>
-                <Switch
-                  testID="me-trailer-switch"
-                  value={inTrailer}
-                  onValueChange={toggleTrailer}
-                  trackColor={{ true: colors.accent, false: colors.border }}
-                />
+            {/* Trailer toggle — inline row, no boxed card */}
+            <View style={[styles.section, styles.switchRow]}>
+              <View style={{ flex: 1, paddingRight: spacing.md }}>
+                <Text style={styles.sectionLabel}>Go to Trailer</Text>
+                <Text style={styles.helperText}>
+                  Hide yourself from the Agency. Existing chats stay open.
+                </Text>
               </View>
-            </View>
-
-            {profile.roles?.length ? (
-              <View style={styles.section}>
-                <Text style={typography.label}>Creative roles</Text>
-                <View style={styles.chipRow}>
-                  {profile.roles.map((r) => (
-                    <View key={r} style={styles.rolePill}>
-                      <Text style={styles.rolePillText}>{r}</Text>
-                    </View>
-                  ))}
-                </View>
-              </View>
-            ) : null}
-
-            {profile.industries?.length ? (
-              <View style={styles.section}>
-                <Text style={typography.label}>Industries</Text>
-                <View style={styles.chipRow}>
-                  {profile.industries.map((r) => (
-                    <View key={r} style={styles.rolePill}>
-                      <Text style={styles.rolePillText}>{r}</Text>
-                    </View>
-                  ))}
-                </View>
-              </View>
-            ) : null}
-
-            {profile.bio ? (
-              <View style={styles.section}>
-                <Text style={typography.label}>Bio</Text>
-                <Text style={[typography.body, { color: colors.textPrimary, marginTop: 6 }]}>{profile.bio}</Text>
-              </View>
-            ) : null}
-
-            <View style={styles.section}>
-              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-                <Text style={typography.label}>Connection intent</Text>
-                {isIntentLocked ? (
-                  <View style={styles.lockPill}>
-                    <Ionicons name="lock-closed" size={11} color={colors.textMuted} />
-                    <Text style={styles.lockPillText}>
-                      Unlocks in {daysUntilUnlock}d
-                    </Text>
-                  </View>
-                ) : null}
-              </View>
-              <Text style={[typography.caption, { color: colors.textMuted, marginTop: 4 }]}>
-                {isIntentLocked
-                  ? "You just changed this — locked for 7 days so people know what you're here for."
-                  : "What you're here for. Changing it locks for 7 days once you switch."}
-              </Text>
-              <View style={{ gap: spacing.sm, marginTop: spacing.sm }}>
-                {CONNECTION_INTENTS.map((ci) => {
-                  const selected = profile.connection_intent === ci.id;
-                  const disabled = isIntentLocked && !selected;
-                  return (
-                    <TouchableOpacity
-                      key={ci.id}
-                      testID={`me-intent-${ci.id}`}
-                      onPress={() => changeIntent(ci.id)}
-                      activeOpacity={disabled ? 1 : 0.85}
-                      style={[
-                        styles.intentRow,
-                        { borderColor: selected ? ci.color : colors.border },
-                        selected && { backgroundColor: `${ci.color}1A` },
-                        disabled && { opacity: 0.4 },
-                      ]}
-                    >
-                      <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: ci.color }} />
-                      <Text style={[styles.intentRowText, selected && { color: ci.color, fontWeight: "700" }]}>
-                        {ci.label}
-                      </Text>
-                      {selected ? <Ionicons name="checkmark-circle" size={20} color={ci.color} /> : null}
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-            </View>
-
-            <View style={styles.actions}>
-              <Button
-                testID="me-edit-btn"
-                label="Edit profile"
-                onPress={() => router.push("/onboarding")}
-                fullWidth
-              />
-              <View style={{ height: spacing.sm }} />
-              <Button
-                testID="me-logout-btn"
-                label="Sign out"
-                variant="secondary"
-                onPress={async () => {
-                  await logout();
-                  router.replace("/welcome");
-                }}
-                fullWidth
+              <Switch
+                testID="me-trailer-switch"
+                value={inTrailer}
+                onValueChange={toggleTrailer}
+                trackColor={{ true: colors.accent, false: colors.border }}
               />
             </View>
           </>
         ) : (
-          <Text style={{ color: colors.textMuted, padding: spacing.lg }}>Unable to load profile.</Text>
+          <Text style={{ color: colors.textMuted, padding: spacing.lg }}>
+            Unable to load profile.
+          </Text>
         )}
       </ScrollView>
+
+      {/* Hamburger dropdown menu */}
+      <Modal
+        visible={menuOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setMenuOpen(false)}
+      >
+        <Pressable style={styles.menuBackdrop} onPress={() => setMenuOpen(false)}>
+          <Pressable style={styles.menuCard} onPress={(e) => e.stopPropagation()}>
+            {/* Membership row */}
+            <TouchableOpacity
+              testID="menu-membership"
+              onPress={() => {
+                setMenuOpen(false);
+                router.push("/plans");
+              }}
+              style={styles.menuRow}
+            >
+              <View
+                style={[
+                  styles.tierDot,
+                  { backgroundColor: TIER_COLORS[sub?.membership_tier || "FREE"] },
+                ]}
+              />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.menuRowLabel}>Membership</Text>
+                <Text style={styles.menuRowValue}>
+                  {sub?.membership_tier || "FREE"}
+                  {sub?.subscription_status && sub.subscription_status !== "inactive"
+                    ? `  ·  ${sub.subscription_status.replace("_", " ")}`
+                    : ""}
+                </Text>
+              </View>
+              <Ionicons name="chevron-forward" size={16} color={colors.textMuted} />
+            </TouchableOpacity>
+            {sub?.has_stripe_customer ? (
+              <TouchableOpacity
+                testID="menu-manage-billing"
+                onPress={openBillingPortal}
+                style={styles.menuSubRow}
+              >
+                <Text style={styles.menuSubRowText}>Manage billing →</Text>
+              </TouchableOpacity>
+            ) : null}
+
+            <View style={styles.menuDivider} />
+
+            {/* Referral row */}
+            {referral ? (
+              <TouchableOpacity
+                testID="menu-referral"
+                onPress={() => {
+                  setMenuOpen(false);
+                  copyReferral();
+                }}
+                style={styles.menuRow}
+              >
+                <Ionicons name="ribbon-outline" size={18} color={colors.textSecondary} />
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.menuRowLabel}>Referral code</Text>
+                  <Text style={[styles.menuRowValue, { letterSpacing: 2, fontWeight: "700" }]}>
+                    {referral.referral_code}
+                  </Text>
+                </View>
+                <Ionicons name="copy-outline" size={16} color={colors.textMuted} />
+              </TouchableOpacity>
+            ) : null}
+            {referral ? (
+              <Text style={styles.menuFootnote}>
+                {referral.completed_referrals} referral
+                {referral.completed_referrals === 1 ? "" : "s"} ·{" "}
+                {referral.referrals_needed} more for a free month
+              </Text>
+            ) : null}
+
+            <View style={styles.menuDivider} />
+
+            {/* Intent row */}
+            <TouchableOpacity
+              testID="menu-intent"
+              onPress={() => {
+                setMenuOpen(false);
+                setIntentSheetOpen(true);
+              }}
+              style={styles.menuRow}
+            >
+              <View
+                style={[
+                  styles.intentDot,
+                  { backgroundColor: currentIntent?.color || colors.textMuted },
+                ]}
+              />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.menuRowLabel}>Connection intent</Text>
+                <Text style={styles.menuRowValue}>{currentIntent?.label || "—"}</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={16} color={colors.textMuted} />
+            </TouchableOpacity>
+            {isIntentLocked ? (
+              <Text style={styles.menuFootnote}>
+                Locked for {daysUntilUnlock} more day{daysUntilUnlock === 1 ? "" : "s"}.
+              </Text>
+            ) : null}
+
+            <View style={styles.menuDivider} />
+
+            {/* Edit profile */}
+            <TouchableOpacity
+              testID="menu-edit"
+              onPress={() => {
+                setMenuOpen(false);
+                router.push("/onboarding");
+              }}
+              style={styles.menuRow}
+            >
+              <Ionicons name="create-outline" size={18} color={colors.textSecondary} />
+              <Text style={[styles.menuRowLabel, { flex: 1 }]}>Edit profile</Text>
+              <Ionicons name="chevron-forward" size={16} color={colors.textMuted} />
+            </TouchableOpacity>
+
+            {/* Sign out */}
+            <TouchableOpacity
+              testID="menu-signout"
+              onPress={async () => {
+                setMenuOpen(false);
+                await logout();
+                router.replace("/welcome");
+              }}
+              style={styles.menuRow}
+            >
+              <Ionicons name="log-out-outline" size={18} color={colors.danger} />
+              <Text style={[styles.menuRowLabel, { flex: 1, color: colors.danger }]}>
+                Sign out
+              </Text>
+            </TouchableOpacity>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      {/* Intent picker sheet */}
+      <Modal
+        visible={intentSheetOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setIntentSheetOpen(false)}
+      >
+        <Pressable style={styles.menuBackdrop} onPress={() => setIntentSheetOpen(false)}>
+          <Pressable style={styles.sheetCard} onPress={(e) => e.stopPropagation()}>
+            <Text style={styles.sheetTitle}>What are you here for?</Text>
+            <Text style={styles.helperText}>
+              {isIntentLocked
+                ? `Locked for ${daysUntilUnlock} more day${daysUntilUnlock === 1 ? "" : "s"}.`
+                : "Changing this locks your choice for 7 days."}
+            </Text>
+            <View style={{ height: spacing.md }} />
+            {CONNECTION_INTENTS.map((ci) => {
+              const selected = profile?.connection_intent === ci.id;
+              const disabled = isIntentLocked && !selected;
+              return (
+                <TouchableOpacity
+                  key={ci.id}
+                  testID={`sheet-intent-${ci.id}`}
+                  onPress={() => changeIntent(ci.id)}
+                  activeOpacity={disabled ? 1 : 0.85}
+                  style={[
+                    styles.intentSheetRow,
+                    selected && { backgroundColor: `${ci.color}14`, borderColor: ci.color },
+                    disabled && { opacity: 0.35 },
+                  ]}
+                >
+                  <View style={[styles.intentDot, { backgroundColor: ci.color }]} />
+                  <Text
+                    style={[
+                      styles.intentSheetLabel,
+                      selected && { color: ci.color, fontWeight: "700" },
+                    ]}
+                  >
+                    {ci.label}
+                  </Text>
+                  {selected ? (
+                    <Ionicons name="checkmark" size={18} color={ci.color} />
+                  ) : null}
+                </TouchableOpacity>
+              );
+            })}
+          </Pressable>
+        </Pressable>
+      </Modal>
     </SafeAreaView>
   );
 }
 
+// -------------------------------------------------------------------------
+// Styles — deliberately compact, thin borders, light font weights.
+// Uses the app system font (San Francisco on iOS, Roboto on Android) so
+// nothing looks bulky like the previous Georgia display headings.
+// -------------------------------------------------------------------------
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
-  header: {
+
+  topBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
     paddingHorizontal: spacing.lg,
-    paddingTop: spacing.sm,
-    paddingBottom: spacing.lg,
+    paddingTop: spacing.xs,
+    paddingBottom: spacing.sm,
   },
+  topBarTitle: {
+    color: colors.textPrimary,
+    fontSize: 15,
+    fontWeight: "600",
+    letterSpacing: 0.3,
+  },
+  iconBtn: {
+    padding: 4,
+  },
+
+  // Hero
   heroCard: {
     marginHorizontal: spacing.lg,
-    borderRadius: radius.xl,
+    borderRadius: radius.lg,
     overflow: "hidden",
-    height: 360,
-    borderWidth: 1,
-    borderColor: colors.border,
+    height: 260,
+    backgroundColor: colors.surface,
   },
   heroImg: { width: "100%", height: "100%" },
+  heroFade: {
+    ...StyleSheet.absoluteFillObject,
+    top: "55%",
+    backgroundColor: "rgba(10,10,11,0.65)",
+  },
   heroOverlay: {
     position: "absolute",
-    bottom: 0,
-    left: 0,
-    right: 0,
-    padding: spacing.lg,
-    backgroundColor: "rgba(10,10,11,0.75)",
+    left: spacing.md,
+    right: spacing.md,
+    bottom: spacing.md,
   },
-  heroName: { ...typography.h1, fontSize: 30 },
-  section: {
-    marginTop: spacing.xl,
+  heroName: {
+    color: colors.textPrimary,
+    fontSize: 22,
+    fontWeight: "600",
+    letterSpacing: -0.2,
+  },
+  heroBioLine: {
+    color: colors.textSecondary,
+    fontSize: 13,
+    marginTop: 2,
+    letterSpacing: 0.1,
+  },
+
+  // Divider row + AI chip
+  dividerRow: {
+    marginTop: spacing.lg,
     paddingHorizontal: spacing.lg,
   },
-  chipRow: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: spacing.sm },
-  rolePill: {
-    paddingHorizontal: 14,
-    paddingVertical: 8,
+  dividerRowInner: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: spacing.sm,
+  },
+  hairline: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: colors.border,
+  },
+  intentChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
     borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: colors.accentBorder,
-    backgroundColor: colors.accentSoft,
-  },
-  rolePillText: { color: colors.accent, fontSize: 13, fontWeight: "500" },
-  intentRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    borderRadius: radius.md,
-    borderWidth: 1.5,
-    backgroundColor: colors.surface,
-  },
-  intentRowText: { flex: 1, color: colors.textPrimary, fontSize: 15, fontWeight: "500" },
-  actions: { padding: spacing.lg, marginTop: spacing.xl },
-  lockPill: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: radius.pill,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
-    backgroundColor: colors.surface,
   },
-  lockPillText: { color: colors.textMuted, fontSize: 11, fontWeight: "600" },
-  membershipCard: {
-    marginTop: spacing.sm,
-    padding: spacing.md,
-    borderRadius: radius.lg,
-    backgroundColor: colors.surface,
-    borderWidth: 1.5,
+  intentDot: { width: 8, height: 8, borderRadius: 4 },
+  intentChipLabel: {
+    color: colors.textSecondary,
+    fontSize: 12,
+    fontWeight: "500",
+    letterSpacing: 0.2,
   },
-  membershipDot: { width: 12, height: 12, borderRadius: 6 },
-  membershipTier: { color: colors.textPrimary, fontSize: 17, fontWeight: "800", letterSpacing: 1 },
-  membershipRole: { color: colors.textMuted, fontSize: 12, fontWeight: "600", letterSpacing: 1 },
-  membershipTagline: { color: colors.textSecondary, fontSize: 13, marginTop: 2 },
-  membershipStatus: { color: colors.textMuted, fontSize: 12, marginTop: 10 },
-  quoteCard: {
-    marginTop: spacing.sm,
-    padding: spacing.md,
-    borderRadius: radius.md,
-    borderLeftWidth: 3,
-    borderLeftColor: colors.accent,
-    backgroundColor: colors.surface,
+  inlineAiChip: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: "#F5EFE1",
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: "rgba(220, 38, 38, 0.35)",
   },
-  quoteText: { color: colors.textPrimary, fontSize: 15, lineHeight: 22, fontStyle: "italic" },
-  quoteAuthor: { color: colors.accent, fontSize: 12, marginTop: 6, fontWeight: "600", letterSpacing: 0.5 },
-  referralCard: {
-    marginTop: spacing.sm,
+
+  // Sections
+  section: {
+    paddingHorizontal: spacing.lg,
+    marginTop: spacing.lg,
+  },
+  sectionLabel: {
+    color: colors.textMuted,
+    fontSize: 11,
+    fontWeight: "600",
+    letterSpacing: 1.6,
+    textTransform: "uppercase",
+    marginBottom: spacing.xs,
+  },
+  helperText: {
+    color: colors.textMuted,
+    fontSize: 12,
+    lineHeight: 17,
+    marginTop: 2,
+  },
+  bioText: {
+    color: colors.textPrimary,
+    fontSize: 14,
+    lineHeight: 21,
+  },
+  metaRow: {
     flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.md,
-    padding: spacing.md,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.accentBorder,
-    backgroundColor: colors.surface,
+    marginTop: spacing.xs,
+    alignItems: "flex-start",
   },
-  referralCode: { color: colors.textPrimary, fontSize: 22, fontWeight: "900", letterSpacing: 2, fontStyle: "italic" },
-  referralSub: { color: colors.textMuted, fontSize: 12, marginTop: 4 },
-  statCard: {
-    marginTop: spacing.sm,
-    padding: spacing.md,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
-    alignItems: "center",
+  metaKey: {
+    width: 92,
+    color: colors.textMuted,
+    fontSize: 12,
+    fontWeight: "500",
+    letterSpacing: 0.4,
+    paddingTop: 1,
   },
-  statNumber: { color: colors.accent, fontSize: 40, fontWeight: "900" },
-  statLabel: { color: colors.textSecondary, fontSize: 13, marginTop: 4, textAlign: "center" },
-  helperText: { color: colors.textMuted, fontSize: 12, marginTop: 4 },
-  quoteInput: {
-    marginTop: spacing.sm,
-    minHeight: 60,
-    borderWidth: 1,
+  metaVal: {
+    flex: 1,
+    color: colors.textPrimary,
+    fontSize: 13,
+    lineHeight: 19,
+  },
+
+  // Quote of day
+  qodQuote: {
+    color: colors.textPrimary,
+    fontSize: 15,
+    lineHeight: 22,
+    fontStyle: "italic",
+  },
+  qodAuthor: {
+    color: colors.accent,
+    fontSize: 11,
+    marginTop: 4,
+    fontWeight: "600",
+    letterSpacing: 0.5,
+  },
+
+  // Interest metric
+  metricLine: {
+    color: colors.textSecondary,
+    fontSize: 13,
+    lineHeight: 20,
+  },
+  metricNumber: {
+    color: colors.accent,
+    fontSize: 18,
+    fontWeight: "700",
+  },
+
+  // Text input for favorite quote
+  textInput: {
+    marginTop: spacing.xs,
+    minHeight: 44,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
-    borderRadius: radius.md,
-    paddingHorizontal: 14,
+    borderRadius: radius.sm,
+    paddingHorizontal: 12,
     paddingVertical: 10,
     color: colors.textPrimary,
     backgroundColor: colors.surface,
-    fontSize: 15,
+    fontSize: 14,
+    lineHeight: 20,
   },
-  smallBtn: {
+  textLink: {
     alignSelf: "flex-start",
     marginTop: spacing.sm,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: colors.accent,
-    backgroundColor: `${colors.accent}22`,
+    paddingVertical: 4,
   },
-  smallBtnText: { color: colors.accent, fontSize: 13, fontWeight: "700" },
+  textLinkText: {
+    color: colors.accent,
+    fontSize: 13,
+    fontWeight: "600",
+    letterSpacing: 0.4,
+  },
+
+  // Switch row
+  switchRow: {
+    flexDirection: "row",
+    alignItems: "center",
+  },
+
+  // Menu (hamburger dropdown)
+  menuBackdrop: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.55)",
+    justifyContent: "flex-start",
+    alignItems: "flex-end",
+  },
+  menuCard: {
+    marginTop: 54,
+    marginRight: spacing.md,
+    width: 300,
+    maxWidth: "92%",
+    backgroundColor: colors.surfaceElevated,
+    borderRadius: radius.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    paddingVertical: spacing.sm,
+    // Elevation for Android + shadow for iOS/web
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.35,
+    shadowRadius: 12,
+    elevation: 10,
+  },
+  menuRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 10,
+  },
+  menuRowLabel: {
+    color: colors.textPrimary,
+    fontSize: 14,
+    fontWeight: "500",
+  },
+  menuRowValue: {
+    color: colors.textMuted,
+    fontSize: 12,
+    marginTop: 1,
+  },
+  menuSubRow: {
+    paddingHorizontal: spacing.md + 30,
+    paddingBottom: 8,
+  },
+  menuSubRowText: {
+    color: colors.accent,
+    fontSize: 12,
+    fontWeight: "600",
+    letterSpacing: 0.3,
+  },
+  menuFootnote: {
+    paddingHorizontal: spacing.md + 30,
+    paddingBottom: 8,
+    color: colors.textMuted,
+    fontSize: 11,
+  },
+  menuDivider: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: colors.border,
+    marginVertical: 4,
+    marginHorizontal: spacing.md,
+  },
+  tierDot: { width: 10, height: 10, borderRadius: 5 },
+
+  // Intent picker sheet (bottom-ish modal)
+  sheetCard: {
+    marginTop: "auto",
+    marginBottom: "auto",
+    marginHorizontal: spacing.lg,
+    width: "auto",
+    alignSelf: "stretch",
+    backgroundColor: colors.surfaceElevated,
+    borderRadius: radius.lg,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    padding: spacing.lg,
+  },
+  sheetTitle: {
+    color: colors.textPrimary,
+    fontSize: 17,
+    fontWeight: "600",
+    letterSpacing: 0.1,
+    marginBottom: spacing.xs,
+  },
+  intentSheetRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 12,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    marginBottom: spacing.xs,
+  },
+  intentSheetLabel: {
+    flex: 1,
+    color: colors.textPrimary,
+    fontSize: 14,
+    fontWeight: "500",
+  },
 });
