@@ -350,7 +350,7 @@ export default function Onboarding() {
           showsVerticalScrollIndicator={false}
         >
           {step === 0 && (
-            <StepWrapper eyebrow="STEP 1 · INTENT" title={"What brings\nyou here?"} subtitle="Pick the tag that fits. You can change it anytime from your profile.">
+            <StepWrapper eyebrow="STEP 1 · INTENT" title={"What brings\nyou here?"} subtitle="Pick the tag that fits. Once you switch it, it's locked for 7 days.">
               <View style={{ gap: spacing.sm }}>
                 {CONNECTION_INTENTS.map((ci) => {
                   const selected = connectionIntent === ci.id;
@@ -379,6 +379,12 @@ export default function Onboarding() {
                     </TouchableOpacity>
                   );
                 })}
+                <View style={styles.intentLockNote}>
+                  <Ionicons name="lock-closed" size={12} color={colors.textMuted} />
+                  <Text style={styles.intentLockNoteText}>
+                    {`Heads up — once you pick, this locks for 7 days so your matches see a stable signal.`}
+                  </Text>
+                </View>
               </View>
             </StepWrapper>
           )}
@@ -437,7 +443,7 @@ export default function Onboarding() {
           )}
 
           {step === 2 && (
-            <StepWrapper eyebrow="STEP 3 · ROLES" title={"What do you\ncreate?"} subtitle="Select all that apply.">
+            <StepWrapper eyebrow="STEP 3 · ROLE" title={"What type of\ncreative are you?"} subtitle="Select all that apply.">
               <View style={styles.chipWrap}>
                 {rolesList.map((r) => (
                   <Chip
@@ -453,7 +459,7 @@ export default function Onboarding() {
           )}
 
           {step === 3 && (
-            <StepWrapper eyebrow="STEP 4 · INDUSTRIES" title={"Where does\nyour work live?"}>
+            <StepWrapper eyebrow="STEP 4 · WORK" title={"What type of\nwork do you do?"}>
               <View style={styles.chipWrap}>
                 {industriesList.map((r) => (
                   <Chip
@@ -505,9 +511,11 @@ export default function Onboarding() {
           {step === 5 && (
             <StepWrapper eyebrow="STEP 6 · GALLERY" title={"Show us your\nbest angles."} subtitle={`Add ${MIN_PHOTOS}–${MAX_PHOTOS} photos. First one is your cover.`}>
               <View style={styles.photoGrid}>
-                {photos.map((p) => (
-                  <View key={p.id} style={styles.photoCell}>
-                    <Image source={{ uri: p.data }} style={styles.photoImg} />
+                {photos.map((p) => {
+                  const isBody = p.photo_type === "body";
+                  return (
+                    <View key={p.id} style={[styles.photoCell, isBody && styles.photoCellBody]}>
+                      <Image source={{ uri: p.data }} style={styles.photoImg} />
                     {verifyingIds.includes(p.id) && (
                       <View style={styles.photoVerifyOverlay}>
                         <ActivityIndicator color={colors.accent} />
@@ -540,8 +548,9 @@ export default function Onboarding() {
                         </TouchableOpacity>
                       ))}
                     </View>
-                  </View>
-                ))}
+                    </View>
+                  );
+                })}
                 {photos.length < MAX_PHOTOS && (
                   <TouchableOpacity
                     testID="ob-photo-add"
@@ -755,6 +764,30 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     overflow: "hidden",
     backgroundColor: colors.surface,
+  },
+  // Body photos need vertical room for a 3/4 or full-body shot — double the
+  // typical aspect ratio so the user actually has space to frame it.
+  photoCellBody: {
+    width: "64%",
+    aspectRatio: 3 / 8,  // 2x the vertical space of a standard 3/4 cell
+  },
+  intentLockNote: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 6,
+    marginTop: spacing.sm,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: radius.md,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  intentLockNoteText: {
+    color: colors.textMuted,
+    fontSize: 12,
+    lineHeight: 17,
+    flex: 1,
   },
   photoImg: { width: "100%", height: "100%" },
   photoAdd: {

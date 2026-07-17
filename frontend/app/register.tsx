@@ -1,3 +1,4 @@
+/* eslint-disable react/no-unescaped-entities */
 import React, { useEffect, useState } from "react";
 import {
   KeyboardAvoidingView,
@@ -23,7 +24,6 @@ const DATING_PREFS = ["Male", "Female", "Other", "Everyone"];
 export default function Register() {
   const router = useRouter();
   const { refresh: refreshAuth } = useAuth();
-  const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [genre, setGenre] = useState("");
@@ -43,7 +43,7 @@ export default function Register() {
 
   const handleRegister = async () => {
     setError("");
-    if (!name || !email || !password || !genre || !datingPref) {
+    if (!email || !password || !genre || !datingPref) {
       setError("Please fill in all fields, pick a favorite genre, and choose who you'd like to see");
       return;
     }
@@ -56,7 +56,7 @@ export default function Register() {
       const { data } = await api.post("/auth/register", {
         email: email.trim().toLowerCase(),
         password,
-        name: name.trim(),
+        name: email.trim().split("@")[0] || "Creative",  // name is set for real on onboarding step 2
         genre,
         dating_preference: datingPref,
       });
@@ -102,7 +102,6 @@ export default function Register() {
           <View style={{ height: spacing.xl }} />
 
           <View style={{ gap: spacing.md }}>
-            <Input testID="register-name-input" label="First name" placeholder="Your name" value={name} onChangeText={setName} autoCapitalize="words" />
             <Input testID="register-email-input" label="Email" placeholder="you@studio.com" autoCapitalize="none" keyboardType="email-address" value={email} onChangeText={setEmail} />
             <Input testID="register-password-input" label="Password" placeholder="Minimum 6 characters" secureTextEntry value={password} onChangeText={setPassword} />
             <View style={{ gap: 8, marginTop: spacing.sm }}>

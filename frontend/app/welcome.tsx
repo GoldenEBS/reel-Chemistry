@@ -1,13 +1,30 @@
-import React from "react";
-import { Image, Platform, StyleSheet, Text, View } from "react-native";
+import React, { useEffect, useRef } from "react";
+import { Animated, Image, Platform, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { LinearGradient } from "expo-linear-gradient";
 import Button from "../src/components/Button";
+import ReelConnectionLogo from "../src/components/ReelConnectionLogo";
 import { colors, spacing, typography } from "../src/theme";
 
 export default function Welcome() {
   const router = useRouter();
+  const logoOpacity = useRef(new Animated.Value(0)).current;
+  const logoTranslate = useRef(new Animated.Value(20)).current;
+  const contentOpacity = useRef(new Animated.Value(0)).current;
+
+  // Corporate logo-reveal on first render — quick fade-and-rise (~1.4s total),
+  // followed by the marketing copy + CTA fading in. Reduces jankiness of
+  // showing raw text before the logo settles.
+  useEffect(() => {
+    Animated.sequence([
+      Animated.parallel([
+        Animated.timing(logoOpacity, { toValue: 1, duration: 600, useNativeDriver: true }),
+        Animated.timing(logoTranslate, { toValue: 0, duration: 600, useNativeDriver: true }),
+      ]),
+      Animated.timing(contentOpacity, { toValue: 1, duration: 500, delay: 250, useNativeDriver: true }),
+    ]).start();
+  }, [logoOpacity, logoTranslate, contentOpacity]);
 
   return (
     <View style={styles.container}>
@@ -18,24 +35,30 @@ export default function Welcome() {
         style={styles.bg}
       />
       <LinearGradient
-        colors={["rgba(10,10,11,0.4)", "rgba(10,10,11,0.85)", "rgba(10,10,11,1)"]}
+        colors={["rgba(10,10,11,0.75)", "rgba(10,10,11,0.92)", "rgba(10,10,11,1)"]}
         style={StyleSheet.absoluteFill}
       />
 
       <SafeAreaView style={styles.content} edges={["top", "bottom"]}>
-        <View style={styles.top}>
-          <Text style={styles.label}>REEL · CONNECTION</Text>
-        </View>
+        <Animated.View
+          style={{
+            opacity: logoOpacity,
+            transform: [{ translateY: logoTranslate }],
+            alignItems: "center",
+            paddingTop: Platform.OS === "web" ? spacing.lg : 0,
+          }}
+        >
+          <ReelConnectionLogo size={112} />
+        </Animated.View>
 
-        <View style={styles.middle}>
+        <Animated.View style={[styles.middle, { opacity: contentOpacity }]}>
           <Text style={styles.title}>Where creatives find{"\n"}their people.</Text>
           <Text style={styles.subtitle}>
-            A dating space designed for filmmakers, editors, photographers, and the crews behind the lens.
-            {"\n\n"}Live in PA, TX, GA, CA, NY, and IL. More cities coming soon.
+            {`A community space for filmmakers, editors, photographers, and the crews behind the lens.\n\nLive in PA, TX, GA, CA, NY, and IL. More cities coming soon.`}
           </Text>
-        </View>
+        </Animated.View>
 
-        <View style={styles.bottom}>
+        <Animated.View style={[styles.bottom, { opacity: contentOpacity }]}>
           <Button
             testID="welcome-get-started-btn"
             label="Create an account"
@@ -50,8 +73,18 @@ export default function Welcome() {
             onPress={() => router.push("/login")}
             fullWidth
           />
-          <Text style={styles.footer}>By continuing you agree to our Terms & Privacy.</Text>
-        </View>
+          <Text
+            style={styles.footer}
+            onPress={() => router.push("/terms")}
+            testID="welcome-terms-link"
+          >
+            By continuing you agree to our{" "}
+            <Text style={{ color: colors.accent, textDecorationLine: "underline" }}>
+              Terms & Privacy
+            </Text>
+            .
+          </Text>
+        </Animated.View>
       </SafeAreaView>
     </View>
   );
@@ -63,7 +96,7 @@ const styles = StyleSheet.create({
     ...StyleSheet.absoluteFillObject,
     width: "100%",
     height: "100%",
-    opacity: 0.75,
+    opacity: 0.35,
   },
   content: {
     flex: 1,
@@ -71,21 +104,16 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.xl,
     justifyContent: "space-between",
   },
-  top: { paddingTop: Platform.OS === "web" ? spacing.lg : 0 },
-  label: {
-    ...typography.label,
-    color: colors.accent,
-  },
   middle: { gap: spacing.md, maxWidth: 560 },
   title: {
     ...typography.display,
-    fontSize: 44,
-    lineHeight: 50,
+    fontSize: 40,
+    lineHeight: 46,
   },
   subtitle: {
     ...typography.body,
-    fontSize: 17,
-    lineHeight: 26,
+    fontSize: 16,
+    lineHeight: 24,
     color: colors.textSecondary,
     maxWidth: 480,
   },
