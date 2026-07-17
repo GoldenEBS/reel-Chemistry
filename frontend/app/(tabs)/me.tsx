@@ -265,7 +265,9 @@ export default function Me() {
               </View>
             </View>
 
-            {/* Divider row with intent chip on left + AI emblem far right (non-floating) */}
+            {/* Hairline divider under the hero. The Reel AI heart used to
+                live here, but it now sits in the bottom tab bar (next to
+                Profile) so it's reachable from anywhere. */}
             <View style={styles.dividerRow}>
               <View style={styles.dividerRowInner}>
                 {currentIntent ? (
@@ -289,19 +291,6 @@ export default function Me() {
                 ) : (
                   <View />
                 )}
-                <TouchableOpacity
-                  testID="me-reel-ai-inline"
-                  onPress={() => router.push("/reel-ai")}
-                  activeOpacity={0.8}
-                  accessibilityLabel="Open Reel AI"
-                  style={styles.inlineAiChip}
-                >
-                  <Image
-                    source={require("../../assets/reel-chemistry-emblem-256.png")}
-                    style={{ width: 20, height: 20 }}
-                    resizeMode="contain"
-                  />
-                </TouchableOpacity>
               </View>
               <View style={styles.hairline} />
             </View>

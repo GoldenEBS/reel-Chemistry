@@ -10,7 +10,6 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter, useFocusEffect } from "expo-router";
-import ReelAiFab from "../../src/components/ReelAiFab";
 import { Ionicons } from "@expo/vector-icons";
 import { formatDistanceToNow } from "date-fns";
 import { api, MatchSummary } from "../../src/api";
@@ -105,7 +104,6 @@ export default function Matches() {
           ItemSeparatorComponent={() => <View style={styles.separator} />}
         />
       )}
-      <ReelAiFab onPress={() => router.push("/reel-ai")} bottom={92} />
     </SafeAreaView>
   );
 }
