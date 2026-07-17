@@ -130,7 +130,8 @@ export default function Onboarding() {
         if (prof.connection_intent) setConnectionIntent(prof.connection_intent);
         if (prof.dating_seriousness?.length) setSeriousness(prof.dating_seriousness);
         if (prof.work_style) setWorkStyle(Array.isArray(prof.work_style) ? prof.work_style : [prof.work_style]);
-        if (prof.location) setLocation(prof.location);
+        // NOTE: previously called `setLocation(prof.location)` here but no such
+        // state existed — city/state are now their own fields (set above).
         if (prof.bio) setBio(prof.bio);
         if (prof.work_style) setWorkStyle(Array.isArray(prof.work_style) ? prof.work_style : [prof.work_style]);
         if (prof.travel_frequency) setTravel(prof.travel_frequency);
