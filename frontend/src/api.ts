@@ -36,6 +36,10 @@ export type User = {
   auth_provider: string;
   onboarding_complete: boolean;
   created_at: string;
+  role?: "USER" | "MODERATOR" | "OWNER";
+  membership_tier?: "FREE" | "PLUS" | "PREMIUM";
+  subscription_status?: "active" | "inactive" | "cancelled" | "trialing" | "past_due";
+  intent_locked_until?: string | null;
 };
 
 export type Profile = {
@@ -63,6 +67,58 @@ export type Profile = {
   voice_tag?: { data: string; duration?: number } | null;
   preferences: Record<string, any>;
   onboarding_complete: boolean;
+  intent_locked_until?: string | null;
+};
+
+// Membership / pricing types (Phase 1)
+export type MembershipTier = "FREE" | "PLUS" | "PREMIUM";
+export type SubscriptionStatus = "active" | "inactive" | "cancelled" | "trialing" | "past_due";
+
+export type MembershipPlan = {
+  id: string;
+  name: string;
+  tier_level: MembershipTier;
+  price_monthly: number | null;
+  price_annual: number | null;
+  billing_interval: "monthly" | "annual" | null;
+  is_active: boolean;
+  is_grandfathered_plan: boolean;
+  grandfather_group_name: string | null;
+  max_subscribers_allowed: number | null;
+};
+
+export type GrandfatherTracker = {
+  group_name: string;
+  tier_name: string;
+  price_monthly: number | null;
+  price_annual: number | null;
+  subscriber_start_number: number;
+  subscriber_end_number: number | null;
+  current_count: number;
+  remaining: number | null;
+  is_full: boolean;
+};
+
+export type TierFeatureMatrix = {
+  [tier in MembershipTier]: {
+    highlights: string[];
+    chat_rooms: { label: string; moderator_scheduled: boolean }[];
+    excluded: string[];
+  };
+};
+
+export type PlansResponse = {
+  plans: MembershipPlan[];
+  grandfather_tracker: GrandfatherTracker[];
+  tier_features: TierFeatureMatrix;
+};
+
+export type SubscriptionSummary = {
+  role: "USER" | "MODERATOR" | "OWNER";
+  membership_tier: MembershipTier;
+  subscription_status: SubscriptionStatus;
+  effective_access_tier: MembershipTier;
+  subscription: Record<string, any> | null;
 };
 
 export type MatchSummary = {

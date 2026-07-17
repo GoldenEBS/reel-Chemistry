@@ -58,6 +58,12 @@ class User(BaseModel):
     auth_provider: str = "email"  # "email" or "google"
     onboarding_complete: bool = False
     created_at: datetime
+    # Role & membership (Phase 1)
+    role: str = "USER"  # USER | MODERATOR | OWNER
+    membership_tier: str = "FREE"  # FREE | PLUS | PREMIUM
+    subscription_status: str = "inactive"  # active | inactive | cancelled | trialing | past_due
+    # Intent change lock (Phase 1) — 7-day cooldown after any change
+    intent_locked_until: Optional[datetime] = None
 
 
 class RegisterRequest(BaseModel):
@@ -327,6 +333,9 @@ async def seed_database():
     if demo_count == 0:
         await seed_demo_users()
 
+    # Seed membership plans + grandfather tracker + first owner (Phase 1)
+    await seed_membership_and_owner()
+
     # Migrate legacy relationship_intent -> connection_intent/dating_seriousness on real users
     async for doc in db.profiles.find(
         {"relationship_intent": {"$exists": True}},
@@ -360,6 +369,247 @@ GENRES = [
     "Drama", "Comedy", "Thriller", "Horror", "Documentary",
     "Sci-Fi", "Action", "Romance", "Indie", "Experimental", "Animation"
 ]
+
+# =========================
+# MEMBERSHIP & GRANDFATHER PRICING (Phase 1)
+# =========================
+
+USER_ROLES = ["USER", "MODERATOR", "OWNER"]
+MEMBERSHIP_TIERS = ["FREE", "PLUS", "PREMIUM"]
+SUBSCRIPTION_STATUSES = ["active", "inactive", "cancelled", "trialing", "past_due"]
+INTENT_LOCK_DAYS = 7  # once a user changes their connection_intent it's locked for 7 days
+
+# Grandfather groups for the Plus tier (backend is the source of truth for these prices)
+GRANDFATHER_GROUPS = [
+    {
+        "group_name": "PLUS_FOUNDING_500",
+        "tier_name": "PLUS",
+        "subscriber_start_number": 1,
+        "subscriber_end_number": 500,
+        "price_monthly": 7.99,
+        "price_annual": 95.88,
+        "is_active": True,
+    },
+    {
+        "group_name": "PLUS_SECOND_500",
+        "tier_name": "PLUS",
+        "subscriber_start_number": 501,
+        "subscriber_end_number": 1000,
+        "price_monthly": 8.99,
+        "price_annual": 107.88,
+        "is_active": True,
+    },
+    {
+        "group_name": "PLUS_STANDARD",
+        "tier_name": "PLUS",
+        "subscriber_start_number": 1001,
+        "subscriber_end_number": None,  # unlimited
+        "price_monthly": 9.99,
+        "price_annual": 119.88,
+        "is_active": True,
+    },
+]
+
+# Public tier catalog — chat-room rows show as "Moderator scheduled" until Phase 3
+# activates them. This drives the pricing page UI.
+MEMBERSHIP_PLANS_SEED = [
+    {
+        "id": "plan_free",
+        "name": "Free",
+        "tier_level": "FREE",
+        "price_monthly": 0.0,
+        "price_annual": 0.0,
+        "billing_interval": None,
+        "is_active": True,
+        "is_grandfathered_plan": False,
+        "grandfather_group_name": None,
+        "max_subscribers_allowed": None,
+        "features": [
+            {"label": "Basic profile", "included": True},
+            {"label": "One primary intent tag", "included": True},
+            {"label": "Basic professional info", "included": True},
+            {"label": "Limited profile discovery", "included": True},
+            {"label": "Limited matches / introductions", "included": True},
+            {"label": "Limited messaging", "included": True},
+            {"label": "Free Community Mixers", "included": True, "moderator_scheduled": True},
+            {"label": "General public rooms", "included": True, "moderator_scheduled": True},
+            {"label": "Limited collaboration listings", "included": True},
+            {"label": "Advanced filters", "included": False},
+            {"label": "Role-specific rooms", "included": False},
+            {"label": "Premium rooms", "included": False},
+            {"label": "Create / moderate rooms", "included": False},
+        ],
+    },
+    {
+        "id": "plan_plus_monthly_standard",
+        "name": "Plus — Monthly",
+        "tier_level": "PLUS",
+        "price_monthly": 9.99,
+        "price_annual": None,
+        "billing_interval": "monthly",
+        "is_active": True,
+        "is_grandfathered_plan": False,
+        "grandfather_group_name": "PLUS_STANDARD",
+        "max_subscribers_allowed": None,
+    },
+    {
+        "id": "plan_plus_annual_standard",
+        "name": "Plus — Annual",
+        "tier_level": "PLUS",
+        "price_monthly": None,
+        "price_annual": 119.88,
+        "billing_interval": "annual",
+        "is_active": True,
+        "is_grandfathered_plan": False,
+        "grandfather_group_name": "PLUS_STANDARD",
+        "max_subscribers_allowed": None,
+    },
+    {
+        "id": "plan_plus_monthly_founding_500",
+        "name": "Plus — Founding 500 (Monthly)",
+        "tier_level": "PLUS",
+        "price_monthly": 7.99,
+        "price_annual": None,
+        "billing_interval": "monthly",
+        "is_active": True,
+        "is_grandfathered_plan": True,
+        "grandfather_group_name": "PLUS_FOUNDING_500",
+        "max_subscribers_allowed": 500,
+    },
+    {
+        "id": "plan_plus_annual_founding_500",
+        "name": "Plus — Founding 500 (Annual)",
+        "tier_level": "PLUS",
+        "price_monthly": None,
+        "price_annual": 95.88,
+        "billing_interval": "annual",
+        "is_active": True,
+        "is_grandfathered_plan": True,
+        "grandfather_group_name": "PLUS_FOUNDING_500",
+        "max_subscribers_allowed": 500,
+    },
+    {
+        "id": "plan_plus_monthly_second_500",
+        "name": "Plus — Second 500 (Monthly)",
+        "tier_level": "PLUS",
+        "price_monthly": 8.99,
+        "price_annual": None,
+        "billing_interval": "monthly",
+        "is_active": True,
+        "is_grandfathered_plan": True,
+        "grandfather_group_name": "PLUS_SECOND_500",
+        "max_subscribers_allowed": 500,
+    },
+    {
+        "id": "plan_plus_annual_second_500",
+        "name": "Plus — Second 500 (Annual)",
+        "tier_level": "PLUS",
+        "price_monthly": None,
+        "price_annual": 107.88,
+        "billing_interval": "annual",
+        "is_active": True,
+        "is_grandfathered_plan": True,
+        "grandfather_group_name": "PLUS_SECOND_500",
+        "max_subscribers_allowed": 500,
+    },
+    {
+        "id": "plan_premium_monthly",
+        "name": "Premium — Monthly",
+        "tier_level": "PREMIUM",
+        "price_monthly": 19.99,
+        "price_annual": None,
+        "billing_interval": "monthly",
+        "is_active": True,
+        "is_grandfathered_plan": False,
+        "grandfather_group_name": None,
+        "max_subscribers_allowed": None,
+    },
+    {
+        "id": "plan_premium_annual",
+        "name": "Premium — Annual",
+        "tier_level": "PREMIUM",
+        "price_monthly": None,
+        "price_annual": 239.88,
+        "billing_interval": "annual",
+        "is_active": True,
+        "is_grandfathered_plan": False,
+        "grandfather_group_name": None,
+        "max_subscribers_allowed": None,
+    },
+]
+
+# Human-readable feature buckets used by the frontend pricing page.
+# Chat-room rows carry moderator_scheduled=True → UI grays them and shows the label.
+TIER_FEATURE_MATRIX = {
+    "FREE": {
+        "highlights": [
+            "Create a basic profile",
+            "One primary intent tag",
+            "Basic professional info",
+            "Limited profile discovery",
+            "Limited matches / introductions",
+            "Limited messaging",
+            "Limited collaboration listings",
+        ],
+        "chat_rooms": [
+            {"label": "Free Community Mixers", "moderator_scheduled": True},
+            {"label": "General public rooms (view only)", "moderator_scheduled": True},
+        ],
+        "excluded": [
+            "Role-specific rooms",
+            "Premium rooms",
+            "Advanced filters",
+            "Priority placement",
+            "Create / schedule / moderate rooms",
+        ],
+    },
+    "PLUS": {
+        "highlights": [
+            "Everything in Free",
+            "Expanded (or unlimited) profile discovery",
+            "Expanded messaging",
+            "Advanced search filters (role, intent, city, experience, project interest)",
+            "See who viewed / expressed interest in your profile",
+            "Save profiles",
+            "Ability to create collaboration posts",
+            "Professional networking events",
+            "Higher profile visibility",
+        ],
+        "chat_rooms": [
+            {"label": "Free Community Mixers", "moderator_scheduled": True},
+            {"label": "Plus role-specific professional rooms", "moderator_scheduled": True},
+        ],
+        "excluded": [
+            "Premium expert rooms",
+            "Paid opportunity rooms",
+            "Create / schedule / moderate rooms",
+        ],
+    },
+    "PREMIUM": {
+        "highlights": [
+            "Everything in Plus",
+            "Priority profile & collaboration placement",
+            "Private / limited-capacity events",
+            "Portfolio reviews & pitch rooms",
+            "Verified professional badge options",
+            "Enhanced profile analytics",
+            "Message priority",
+            "Additional profile media",
+            "Advanced compatibility filters",
+            "Early access to new features",
+        ],
+        "chat_rooms": [
+            {"label": "Free Community Mixers", "moderator_scheduled": True},
+            {"label": "Plus role-specific professional rooms", "moderator_scheduled": True},
+            {"label": "Premium expert rooms", "moderator_scheduled": True},
+            {"label": "Paid opportunity rooms", "moderator_scheduled": True},
+        ],
+        "excluded": [
+            "Create / schedule / moderate rooms (moderators only)",
+        ],
+    },
+}
+
 
 ICEBREAKER_POOL = [
     {"id": "ice_1", "question": "Ask me about the weirdest shoot day I've had"},
@@ -642,6 +892,9 @@ async def seed_demo_users():
             "auth_provider": "demo",
             "is_demo": True,
             "onboarding_complete": True,
+            "role": "USER",
+            "membership_tier": "FREE",
+            "subscription_status": "inactive",
             "created_at": now
         })
 
@@ -681,6 +934,63 @@ async def seed_demo_users():
         })
 
 
+async def seed_membership_and_owner():
+    """Idempotent: seed membership plans, grandfather tracker rows, and promote
+    seed emails to OWNER role. Backfills the new tier/role/status fields on any
+    existing users that predate this migration.
+    """
+    # 1. Backfill tier/role/status on legacy users (idempotent)
+    await db.users.update_many(
+        {"role": {"$exists": False}},
+        {"$set": {"role": "USER", "membership_tier": "FREE", "subscription_status": "inactive"}}
+    )
+    # Any docs missing just one of the three fields — fill it in
+    await db.users.update_many(
+        {"membership_tier": {"$exists": False}},
+        {"$set": {"membership_tier": "FREE"}}
+    )
+    await db.users.update_many(
+        {"subscription_status": {"$exists": False}},
+        {"$set": {"subscription_status": "inactive"}}
+    )
+
+    # 2. Seed membership plans (upsert-by-id so edits to prices stay in sync
+    # without duplicating rows on restart)
+    for plan in MEMBERSHIP_PLANS_SEED:
+        await db.membership_plans.update_one(
+            {"id": plan["id"]},
+            {"$set": plan},
+            upsert=True
+        )
+
+    # 3. Seed grandfather tracker rows if not present. current_count is only
+    # touched by real subscription activations (Phase 2), never by re-seeds.
+    for g in GRANDFATHER_GROUPS:
+        existing = await db.grandfather_pricing_tracker.find_one({"group_name": g["group_name"]})
+        if not existing:
+            now = datetime.now(timezone.utc)
+            await db.grandfather_pricing_tracker.insert_one({
+                **g,
+                "current_count": 0,
+                "created_at": now,
+                "updated_at": now,
+            })
+
+    # 4. Promote configured emails to OWNER. OWNER_SEED_EMAILS is a comma-separated
+    # list in the environment. Falls back to the existing UI test user so the
+    # user Q&A option 2b (promote existing test account) works out-of-the-box.
+    default_owner_emails = ["uitest_1783682806@reelconnection.app"]
+    env_emails = os.environ.get("OWNER_SEED_EMAILS", "")
+    owner_emails = [e.strip().lower() for e in (env_emails.split(",") if env_emails else default_owner_emails) if e.strip()]
+    if owner_emails:
+        result = await db.users.update_many(
+            {"email": {"$in": owner_emails}, "role": {"$ne": "OWNER"}},
+            {"$set": {"role": "OWNER"}}
+        )
+        if result.modified_count:
+            logger.info(f"Promoted {result.modified_count} user(s) to OWNER: {owner_emails}")
+
+
 # =========================
 # AUTH ROUTES
 # =========================
@@ -702,6 +1012,9 @@ async def register(request: Request, payload: RegisterRequest):
         "password_hash": hash_password(payload.password),
         "auth_provider": "email",
         "onboarding_complete": False,
+        "role": "USER",
+        "membership_tier": "FREE",
+        "subscription_status": "inactive",
         "created_at": now
     }
     await db.users.insert_one(user_doc)
@@ -779,6 +1092,9 @@ async def google_session(payload: SessionRequest):
             "picture": picture,
             "auth_provider": "google",
             "onboarding_complete": False,
+            "role": "USER",
+            "membership_tier": "FREE",
+            "subscription_status": "inactive",
             "created_at": now
         })
         await db.profiles.insert_one({
@@ -961,10 +1277,39 @@ async def update_connection_intent(payload: IntentUpdateRequest, current: User =
             detail="Changing your connection intent requires confirmation. Set confirmed=true."
         )
 
+    # 7-day cooldown after any real change (not first-time selection)
+    if existing_intent and existing_intent != payload.connection_intent:
+        locked_until = (profile or {}).get("intent_locked_until")
+        if isinstance(locked_until, str):
+            try:
+                locked_until = datetime.fromisoformat(locked_until.replace("Z", "+00:00"))
+            except ValueError:
+                locked_until = None
+        if locked_until:
+            if locked_until.tzinfo is None:
+                locked_until = locked_until.replace(tzinfo=timezone.utc)
+            now = datetime.now(timezone.utc)
+            if locked_until > now:
+                remaining_days = max(1, (locked_until - now).days)
+                raise HTTPException(
+                    status_code=429,
+                    detail={
+                        "message": (
+                            f"Your intent is locked in for {remaining_days} more day"
+                            + ("s" if remaining_days != 1 else "")
+                            + "."
+                        ),
+                        "locked_until": locked_until.isoformat(),
+                    },
+                )
+
     update: Dict[str, Any] = {
         "connection_intent": payload.connection_intent,
         "updated_at": datetime.now(timezone.utc),
     }
+    # Set lock on real intent changes (not first-time selection from empty)
+    if existing_intent and existing_intent != payload.connection_intent:
+        update["intent_locked_until"] = datetime.now(timezone.utc) + timedelta(days=INTENT_LOCK_DAYS)
     if payload.connection_intent in ("dating", "open"):
         if payload.dating_seriousness is not None:
             update["dating_seriousness"] = payload.dating_seriousness
@@ -997,6 +1342,7 @@ async def discover(
     industries: Optional[str] = Query(None),  # csv
     connection_intent: Optional[str] = Query(None),
     dating_seriousness: Optional[str] = Query(None),  # csv, only relevant for dating/open
+    include_all_intents: bool = Query(False),  # bypass the default like-tag filter
     limit: int = Query(20, le=50)
 ):
     # Build exclusion list (capped reads, indexed fields)
@@ -1039,10 +1385,24 @@ async def discover(
         if ind_list:
             query["industries"] = {"$in": ind_list}
 
+    # Intent filter resolution:
+    #   1. Explicit connection_intent query param wins (single-intent view)
+    #   2. Else, if include_all_intents=true → no intent filter (session bypass)
+    #   3. Else, default to user's own intent PLUS "open" (like-tags)
+    #      "open" users see everyone since every intent is compatible with open.
     if connection_intent:
         if connection_intent not in CONNECTION_INTENTS:
             raise HTTPException(status_code=400, detail=f"connection_intent must be one of: {', '.join(CONNECTION_INTENTS)}")
         query["connection_intent"] = connection_intent
+    elif not include_all_intents:
+        me_profile_for_intent = await db.profiles.find_one(
+            {"user_id": current.user_id}, {"_id": 0, "connection_intent": 1}
+        )
+        my_intent = (me_profile_for_intent or {}).get("connection_intent")
+        if my_intent == "open":
+            pass  # open users see everyone (all intents compatible)
+        elif my_intent in ("dating", "friends", "collaborate"):
+            query["connection_intent"] = {"$in": [my_intent, "open"]}
 
     if dating_seriousness:
         s_list = [s.strip() for s in dating_seriousness.split(",") if s.strip()]
@@ -1684,6 +2044,115 @@ async def get_random_icebreakers(count: int = Query(3, le=6)):
     return random.sample(ICEBREAKER_POOL, min(count, len(ICEBREAKER_POOL)))
 
 
+# =========================
+# MEMBERSHIP / PRICING (Phase 1 — public + auth summaries)
+# Payments are wired in Phase 2. These endpoints power the pricing page and
+# the "My membership" summary in the profile tab.
+# =========================
+
+@api_router.get("/plans")
+async def list_membership_plans():
+    """Public: all active membership plans + tier feature matrix + grandfather
+    counts. Frontend uses this to render the pricing page and the tier cards.
+    """
+    plans = await db.membership_plans.find(
+        {"is_active": True}, {"_id": 0}
+    ).to_list(50)
+
+    trackers = await db.grandfather_pricing_tracker.find(
+        {"is_active": True}, {"_id": 0}
+    ).to_list(20)
+
+    # Compute remaining seats per tracker
+    tracker_summaries = []
+    for t in trackers:
+        cap = t.get("subscriber_end_number")
+        current = t.get("current_count", 0)
+        start = t.get("subscriber_start_number", 1)
+        window_size = (cap - start + 1) if cap else None
+        remaining = max(0, window_size - current) if window_size is not None else None
+        tracker_summaries.append({
+            "group_name": t.get("group_name"),
+            "tier_name": t.get("tier_name"),
+            "price_monthly": t.get("price_monthly"),
+            "price_annual": t.get("price_annual"),
+            "subscriber_start_number": start,
+            "subscriber_end_number": cap,
+            "current_count": current,
+            "remaining": remaining,
+            "is_full": (remaining == 0) if remaining is not None else False,
+        })
+
+    return {
+        "plans": plans,
+        "grandfather_tracker": tracker_summaries,
+        "tier_features": TIER_FEATURE_MATRIX,
+    }
+
+
+@api_router.get("/grandfather/status")
+async def get_grandfather_status():
+    """Public: how many Plus grandfather seats remain in each group.
+    Used by the marketing copy on the pricing page.
+    """
+    trackers = await db.grandfather_pricing_tracker.find(
+        {"is_active": True}, {"_id": 0}
+    ).sort("subscriber_start_number", 1).to_list(20)
+
+    out = []
+    for t in trackers:
+        cap = t.get("subscriber_end_number")
+        current = t.get("current_count", 0)
+        start = t.get("subscriber_start_number", 1)
+        window_size = (cap - start + 1) if cap else None
+        remaining = max(0, window_size - current) if window_size is not None else None
+        out.append({
+            "group_name": t.get("group_name"),
+            "price_monthly": t.get("price_monthly"),
+            "price_annual": t.get("price_annual"),
+            "current_count": current,
+            "capacity": window_size,
+            "remaining": remaining,
+        })
+    return {"groups": out}
+
+
+@api_router.get("/subscription/me")
+async def get_my_subscription(current: User = Depends(get_current_user)):
+    """Auth: current user's membership summary. Includes any active
+    subscription record (locked-in price is stored here so grandfathered
+    pricing survives frontend refreshes)."""
+    user_doc = await db.users.find_one(
+        {"user_id": current.user_id},
+        {"_id": 0, "role": 1, "membership_tier": 1, "subscription_status": 1}
+    ) or {}
+    sub_doc = await db.subscriptions.find_one(
+        {"user_id": current.user_id, "status": {"$in": ["active", "trialing", "past_due"]}},
+        {"_id": 0},
+        sort=[("started_at", -1)]
+    )
+    effective_tier = user_doc.get("membership_tier", "FREE")
+    status_val = user_doc.get("subscription_status", "inactive")
+    role_val = user_doc.get("role", "USER")
+
+    # Access resolution: if subscription is not active/trialing/past_due, the
+    # user is FREE for gating purposes UNLESS they are OWNER/MODERATOR.
+    if role_val in ("OWNER", "MODERATOR"):
+        effective_access_tier = "PREMIUM"  # staff always sees everything
+    elif status_val in ("active", "trialing", "past_due"):
+        effective_access_tier = effective_tier
+    else:
+        effective_access_tier = "FREE"
+
+    return {
+        "role": role_val,
+        "membership_tier": effective_tier,
+        "subscription_status": status_val,
+        "effective_access_tier": effective_access_tier,
+        "subscription": sub_doc,
+    }
+
+
 # Include the router in the main app
 app.include_router(api_router)
 
@@ -1720,52 +2189,11 @@ async def on_startup():
         await db.user_sessions.create_index("session_token", unique=True)
         await db.user_sessions.create_index("expires_at", expireAfterSeconds=0)
         await db.users.create_index("email", unique=True)
-    except Exception as e:
-        logger.warning(f"Index creation warning (non-fatal): {e}")
-    logger.info("Reel Connection API started and seeded.")
-
-
-@app.on_event("shutdown")
-async def shutdown_db_client():
-    client.close()
-
-
-# Include the router in the main app
-app.include_router(api_router)
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_credentials=True,
-    allow_origins=["*"],
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
-)
-logger = logging.getLogger(__name__)
-
-
-@app.on_event("startup")
-async def on_startup():
-    await seed_database()
-    # Performance indexes for hot-path queries (idempotent)
-    try:
-        await db.likes.create_index("liker_id")
-        await db.likes.create_index([("liker_id", 1), ("liked_id", 1)])
-        await db.blocks.create_index("blocker_id")
-        await db.blocks.create_index("blocked_id")
-        await db.matches.create_index([("user1_id", 1), ("matched_at", -1)])
-        await db.matches.create_index([("user2_id", 1), ("matched_at", -1)])
-        await db.matches.create_index("match_id", unique=True)
-        await db.messages.create_index([("match_id", 1), ("created_at", -1)])
-        await db.profiles.create_index("user_id", unique=True)
-        await db.profiles.create_index([("onboarding_complete", 1), ("state", 1)])
-        await db.user_sessions.create_index("session_token", unique=True)
-        await db.user_sessions.create_index("expires_at", expireAfterSeconds=0)
-        await db.users.create_index("email", unique=True)
+        # Phase 1 membership indexes
+        await db.membership_plans.create_index("id", unique=True)
+        await db.grandfather_pricing_tracker.create_index("group_name", unique=True)
+        await db.subscriptions.create_index("user_id")
+        await db.subscriptions.create_index([("user_id", 1), ("status", 1)])
     except Exception as e:
         logger.warning(f"Index creation warning (non-fatal): {e}")
     logger.info("Reel Connection API started and seeded.")

@@ -4,6 +4,7 @@ import {
   Alert,
   Image,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -29,6 +30,7 @@ type FilterState = {
   industries: string[];
   connection_intent?: string;
   dating_seriousness: string[];
+  include_all_intents?: boolean; // session-only bypass of the "like tag" default filter
 };
 
 export default function Discover() {
@@ -39,6 +41,8 @@ export default function Discover() {
   const [showFilters, setShowFilters] = useState(false);
   const [showMatch, setShowMatch] = useState<{ match_id: string; other: Profile } | null>(null);
   const [showFull, setShowFull] = useState<{ target: Profile; callbacks: any[] } | null>(null);
+  const [myIntent, setMyIntent] = useState<string | undefined>(undefined);
+  const [myLockUntil, setMyLockUntil] = useState<string | null>(null);
   const [roles, setRoles] = useState<{ id: string; name: string }[]>([]);
   const [industries, setIndustries] = useState<{ id: string; name: string }[]>([]);
   const [filters, setFilters] = useState<FilterState>({ roles: [], industries: [], dating_seriousness: [] });
@@ -52,6 +56,7 @@ export default function Discover() {
       if (filters.roles.length) params.roles = filters.roles.join(",");
       if (filters.industries.length) params.industries = filters.industries.join(",");
       if (filters.connection_intent) params.connection_intent = filters.connection_intent;
+      if (filters.include_all_intents) params.include_all_intents = true;
       if (needsSeriousness(filters.connection_intent) && filters.dating_seriousness.length) {
         params.dating_seriousness = filters.dating_seriousness.join(",");
       }
@@ -67,9 +72,17 @@ export default function Discover() {
 
   useEffect(() => {
     (async () => {
-      const [r, i] = await Promise.all([api.get("/roles"), api.get("/industries")]);
+      const [r, i, mp] = await Promise.all([
+        api.get("/roles"),
+        api.get("/industries"),
+        api.get("/profile/me").catch(() => null),
+      ]);
       setRoles(r.data);
       setIndustries(i.data);
+      if (mp && (mp as any).data) {
+        setMyIntent((mp as any).data.connection_intent);
+        setMyLockUntil((mp as any).data.intent_locked_until || null);
+      }
     })();
   }, []);
 
@@ -78,6 +91,12 @@ export default function Discover() {
       load();
     }, [load])
   );
+
+  // Reload whenever filters change while we're on-screen (useFocusEffect only
+  // fires on tab-focus, not on internal state changes).
+  useEffect(() => {
+    load();
+  }, [load]);
 
   const current = profiles[currentIdx];
 
@@ -169,15 +188,34 @@ export default function Discover() {
           <ActivityIndicator color={colors.accent} />
         </View>
       ) : !current ? (
-        <View style={styles.centered}>
-          <Ionicons name="film-outline" size={54} color={colors.textMuted} />
-          <Text style={[typography.h3, { marginTop: spacing.md }]}>That's everyone for now.</Text>
-          <Text style={[typography.body, { color: colors.textMuted, textAlign: "center", maxWidth: 320 }]}>
-            Adjust your filters or check back later — new creatives join daily.
-          </Text>
-          <View style={{ height: spacing.md }} />
-          <Button label="Refresh" onPress={load} variant="secondary" testID="discover-refresh-btn" />
-        </View>
+        <EndOfFeedCTA
+          myIntent={myIntent}
+          isLocked={!!(myLockUntil && new Date(myLockUntil).getTime() > Date.now())}
+          lockedUntil={myLockUntil}
+          usedBypass={!!filters.include_all_intents}
+          onSwitchIntent={async (id) => {
+            try {
+              const { data } = await api.patch("/profile/intent", {
+                connection_intent: id,
+                confirmed: true,
+              });
+              setMyIntent(data.connection_intent);
+              setMyLockUntil(data.intent_locked_until || null);
+              setFilters({ ...filters, connection_intent: undefined, include_all_intents: false, dating_seriousness: [] });
+              await load();
+            } catch (e: any) {
+              const detail = e?.response?.data?.detail;
+              const msg = typeof detail === "string" ? detail : detail?.message || "Try again.";
+              Alert.alert("Couldn't switch intent", msg);
+            }
+          }}
+          onSeeEveryone={() => {
+            setFilters({ ...filters, include_all_intents: true, connection_intent: undefined });
+            // load() runs via effect since filters changed
+          }}
+          onGoToProfile={() => router.push("/(tabs)/me")}
+          onRefresh={load}
+        />
       ) : (
         <View style={styles.cardWrap}>
           <Pressable
@@ -465,7 +503,7 @@ export default function Discover() {
           <View style={styles.matchContent}>
             <Text style={[typography.label, { color: colors.accent, textAlign: "center" }]}>A MATCH</Text>
             <Text style={[typography.display, { fontSize: 56, textAlign: "center", marginTop: 8 }]}>
-              Cut.{"\n"}It's a match.
+              {`Cut.\nIt's a match.`}
             </Text>
             <Text style={[typography.body, { textAlign: "center", marginTop: spacing.md, color: colors.textMuted }]}>
               You and {showMatch?.other.name} both said yes.
@@ -496,8 +534,128 @@ export default function Discover() {
   );
 }
 
-function AgeField({ label, value, onChange }: { label: string; value?: number; onChange: (n?: number) => void }) {
+function EndOfFeedCTA({
+  myIntent,
+  isLocked,
+  lockedUntil,
+  usedBypass,
+  onSwitchIntent,
+  onSeeEveryone,
+  onGoToProfile,
+  onRefresh,
+}: {
+  myIntent?: string;
+  isLocked: boolean;
+  lockedUntil?: string | null;
+  usedBypass: boolean;
+  onSwitchIntent: (id: string) => void;
+  onSeeEveryone: () => void;
+  onGoToProfile: () => void;
+  onRefresh: () => void;
+}) {
+  const others = CONNECTION_INTENTS.filter((ci) => ci.id !== myIntent);
+  const daysLeft =
+    lockedUntil && new Date(lockedUntil).getTime() > Date.now()
+      ? Math.max(1, Math.ceil((new Date(lockedUntil).getTime() - Date.now()) / (1000 * 60 * 60 * 24)))
+      : 0;
+
   return (
+    <ScrollView
+      contentContainerStyle={{ padding: spacing.lg, paddingBottom: 140, alignItems: "stretch" }}
+      showsVerticalScrollIndicator={false}
+    >
+      <View style={{ alignItems: "center", marginTop: spacing.lg, gap: spacing.sm }}>
+        <Ionicons name="film-outline" size={54} color={colors.textMuted} />
+        <Text style={[typography.h2, { textAlign: "center" }]}>{`That's everyone here.`}</Text>
+        <Text style={[typography.body, { color: colors.textMuted, textAlign: "center", maxWidth: 340 }]}>
+          {usedBypass
+            ? `You've viewed every profile in your area, across all intents.`
+            : `You've seen everyone matching your like tag. Open up your view to keep meeting people.`}
+        </Text>
+      </View>
+
+      <View style={{ height: spacing.xl }} />
+
+      {/* Intent switcher */}
+      <Text style={[typography.label, { color: colors.accent }]}>SWITCH YOUR INTENT</Text>
+      <Text style={{ color: colors.textMuted, fontSize: 13, marginTop: 4 }}>
+        {isLocked
+          ? `You changed intents recently — locked for ${daysLeft} more day${daysLeft !== 1 ? "s" : ""}.`
+          : `New intent → new feed. Locks for 7 days once you switch.`}
+      </Text>
+
+      <View style={{ gap: spacing.sm, marginTop: spacing.md }}>
+        {others.map((ci) => (
+          <TouchableOpacity
+            key={ci.id}
+            testID={`endfeed-switch-${ci.id}`}
+            disabled={isLocked}
+            activeOpacity={isLocked ? 1 : 0.85}
+            onPress={() => {
+              const doSwitch = () => onSwitchIntent(ci.id);
+              const msg = `Change your intent to "${ci.label}"? Your profile will be discoverable by that group and locked for 7 days.`;
+              if (Platform.OS === "web") {
+                if (window.confirm(msg)) doSwitch();
+              } else {
+                Alert.alert("Switch intent?", msg, [
+                  { text: "Cancel", style: "cancel" },
+                  { text: "Switch", onPress: doSwitch },
+                ]);
+              }
+            }}
+            style={[
+              styles.intentSwitchRow,
+              { borderColor: ci.color + "88" },
+              isLocked && { opacity: 0.4 },
+            ]}
+          >
+            <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: ci.color }} />
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: colors.textPrimary, fontSize: 15, fontWeight: "700" }}>
+                {ci.label}
+              </Text>
+              <Text style={{ color: colors.textMuted, fontSize: 12, marginTop: 2 }}>
+                {ci.description}
+              </Text>
+            </View>
+            <Ionicons name="arrow-forward" size={18} color={ci.color} />
+          </TouchableOpacity>
+        ))}
+      </View>
+
+      <View style={{ height: spacing.xl }} />
+
+      {/* Secondary options */}
+      {!usedBypass ? (
+        <Button
+          label="See everyone (this session)"
+          variant="secondary"
+          fullWidth
+          testID="endfeed-see-everyone"
+          onPress={onSeeEveryone}
+        />
+      ) : null}
+      <View style={{ height: spacing.sm }} />
+      <Button
+        label="No thanks — take me to my profile"
+        variant="ghost"
+        fullWidth
+        testID="endfeed-goto-profile"
+        onPress={onGoToProfile}
+      />
+      <View style={{ height: spacing.sm }} />
+      <Button
+        label="Refresh feed"
+        variant="ghost"
+        fullWidth
+        testID="endfeed-refresh"
+        onPress={onRefresh}
+      />
+    </ScrollView>
+  );
+}
+
+function AgeField({ label, value, onChange }: { label: string; value?: number; onChange: (n?: number) => void }) {  return (
     <View style={{ flex: 1 }}>
       <Text style={[typography.caption, { marginBottom: 6 }]}>{label}</Text>
       <View style={styles.ageField}>
@@ -694,4 +852,14 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.border,
   },
   replaceAvatar: { width: 50, height: 50, borderRadius: 25 },
+  intentSwitchRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 14,
+    borderRadius: radius.md,
+    borderWidth: 1.5,
+    backgroundColor: colors.surface,
+  },
 });

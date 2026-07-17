@@ -13,17 +13,30 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter, useFocusEffect } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
-import { api, Profile } from "../../src/api";
+import { api, Profile, SubscriptionSummary } from "../../src/api";
 import Button from "../../src/components/Button";
 import IntentBadge from "../../src/components/IntentBadge";
 import { CONNECTION_INTENTS, intentMeta } from "../../src/intents";
 import { useAuth } from "../../src/auth";
 import { colors, radius, spacing, typography } from "../../src/theme";
 
+const TIER_COLORS: Record<string, string> = {
+  FREE: "#8A8C94",
+  PLUS: colors.accent,
+  PREMIUM: "#B27CE8",
+};
+
+const TIER_TAGLINES: Record<string, string> = {
+  FREE: "Get on set. See who's here.",
+  PLUS: "Full access to the creative room.",
+  PREMIUM: "First look, first call, front row.",
+};
+
 export default function Me() {
   const router = useRouter();
   const { user, logout } = useAuth();
   const [profile, setProfile] = useState<Profile | null>(null);
+  const [sub, setSub] = useState<SubscriptionSummary | null>(null);
   const [loading, setLoading] = useState(true);
 
   useFocusEffect(
@@ -31,8 +44,12 @@ export default function Me() {
       (async () => {
         setLoading(true);
         try {
-          const { data } = await api.get("/profile/me");
-          setProfile(data);
+          const [profRes, subRes] = await Promise.all([
+            api.get("/profile/me"),
+            api.get<SubscriptionSummary>("/subscription/me").catch(() => null),
+          ]);
+          setProfile(profRes.data);
+          if (subRes && (subRes as any).data) setSub((subRes as any).data);
         } catch (e) {
           console.error("Profile load failed", e);
         } finally {
@@ -44,18 +61,38 @@ export default function Me() {
 
   const photo = profile?.photos?.[0]?.data || profile?.photos?.[0]?.url;
 
+  // Intent-change lock: server sets intent_locked_until on any change. UI disables
+  // the other options while the lock is active and shows how many days remain.
+  const lockedUntilStr = profile?.intent_locked_until;
+  const lockedUntil = lockedUntilStr ? new Date(lockedUntilStr) : null;
+  const isIntentLocked = !!(lockedUntil && lockedUntil.getTime() > Date.now());
+  const daysUntilUnlock = isIntentLocked
+    ? Math.max(1, Math.ceil((lockedUntil!.getTime() - Date.now()) / (1000 * 60 * 60 * 24)))
+    : 0;
+
   const changeIntent = (id: string) => {
     if (!profile || profile.connection_intent === id) return;
+    if (isIntentLocked) {
+      const msg = `Your intent is locked for ${daysUntilUnlock} more day${daysUntilUnlock !== 1 ? "s" : ""}. This gives your matches a stable signal about what you're here for.`;
+      if (Platform.OS === "web") window.alert(msg);
+      else Alert.alert("Intent locked", msg);
+      return;
+    }
     const label = intentMeta(id)?.label || id;
     const doChange = async () => {
       try {
         const { data } = await api.patch("/profile/intent", { connection_intent: id, confirmed: true });
         setProfile(data);
       } catch (e: any) {
-        Alert.alert("Couldn't update", e?.response?.data?.detail || "Try again.");
+        const detail = e?.response?.data?.detail;
+        const message =
+          typeof detail === "string"
+            ? detail
+            : detail?.message || "Try again.";
+        Alert.alert("Couldn't update", message);
       }
     };
-    const msg = `Changing to ${label} will update who sees your profile and who can message you. Continue?`;
+    const msg = `Changing to ${label} will update who sees your profile and who can message you. Your intent will then be locked for 7 days. Continue?`;
     if (Platform.OS === "web") {
       if (window.confirm(msg)) doChange();
     } else {
@@ -111,6 +148,52 @@ export default function Me() {
               <Text style={[typography.body, { color: colors.textPrimary, marginTop: 4 }]}>{user?.email}</Text>
             </View>
 
+            {/* Membership card — links to full plans page */}
+            <View style={styles.section}>
+              <Text style={typography.label}>Membership</Text>
+              <TouchableOpacity
+                testID="me-membership-card"
+                activeOpacity={0.85}
+                onPress={() => router.push("/plans")}
+                style={[
+                  styles.membershipCard,
+                  { borderColor: TIER_COLORS[sub?.membership_tier || "FREE"] + "66" },
+                ]}
+              >
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+                  <View
+                    style={[
+                      styles.membershipDot,
+                      { backgroundColor: TIER_COLORS[sub?.membership_tier || "FREE"] },
+                    ]}
+                  />
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.membershipTier}>
+                      {sub?.membership_tier || "FREE"}
+                      {sub?.role && sub.role !== "USER" ? (
+                        <Text style={styles.membershipRole}>  ·  {sub.role}</Text>
+                      ) : null}
+                    </Text>
+                    <Text style={styles.membershipTagline}>
+                      {TIER_TAGLINES[sub?.membership_tier || "FREE"]}
+                    </Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
+                </View>
+                {sub?.subscription_status && sub.subscription_status !== "inactive" ? (
+                  <Text style={styles.membershipStatus}>
+                    Status: {sub.subscription_status.replace("_", " ")}
+                  </Text>
+                ) : (
+                  <Text style={styles.membershipStatus}>
+                    {sub?.membership_tier === "FREE"
+                      ? "Founding Plus pricing available — see plans →"
+                      : "Tap to view all tiers"}
+                  </Text>
+                )}
+              </TouchableOpacity>
+            </View>
+
             {profile.roles?.length ? (
               <View style={styles.section}>
                 <Text style={typography.label}>Creative roles</Text>
@@ -145,23 +228,37 @@ export default function Me() {
             ) : null}
 
             <View style={styles.section}>
-              <Text style={typography.label}>Connection intent</Text>
+              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+                <Text style={typography.label}>Connection intent</Text>
+                {isIntentLocked ? (
+                  <View style={styles.lockPill}>
+                    <Ionicons name="lock-closed" size={11} color={colors.textMuted} />
+                    <Text style={styles.lockPillText}>
+                      Unlocks in {daysUntilUnlock}d
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
               <Text style={[typography.caption, { color: colors.textMuted, marginTop: 4 }]}>
-                What you're here for. Changing it updates who sees your profile.
+                {isIntentLocked
+                  ? "You just changed this — locked for 7 days so people know what you're here for."
+                  : "What you're here for. Changing it locks for 7 days once you switch."}
               </Text>
               <View style={{ gap: spacing.sm, marginTop: spacing.sm }}>
                 {CONNECTION_INTENTS.map((ci) => {
                   const selected = profile.connection_intent === ci.id;
+                  const disabled = isIntentLocked && !selected;
                   return (
                     <TouchableOpacity
                       key={ci.id}
                       testID={`me-intent-${ci.id}`}
                       onPress={() => changeIntent(ci.id)}
-                      activeOpacity={0.85}
+                      activeOpacity={disabled ? 1 : 0.85}
                       style={[
                         styles.intentRow,
                         { borderColor: selected ? ci.color : colors.border },
                         selected && { backgroundColor: `${ci.color}1A` },
+                        disabled && { opacity: 0.4 },
                       ]}
                     >
                       <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: ci.color }} />
@@ -254,4 +351,28 @@ const styles = StyleSheet.create({
   },
   intentRowText: { flex: 1, color: colors.textPrimary, fontSize: 15, fontWeight: "500" },
   actions: { padding: spacing.lg, marginTop: spacing.xl },
+  lockPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+  },
+  lockPillText: { color: colors.textMuted, fontSize: 11, fontWeight: "600" },
+  membershipCard: {
+    marginTop: spacing.sm,
+    padding: spacing.md,
+    borderRadius: radius.lg,
+    backgroundColor: colors.surface,
+    borderWidth: 1.5,
+  },
+  membershipDot: { width: 12, height: 12, borderRadius: 6 },
+  membershipTier: { color: colors.textPrimary, fontSize: 17, fontWeight: "800", letterSpacing: 1 },
+  membershipRole: { color: colors.textMuted, fontSize: 12, fontWeight: "600", letterSpacing: 1 },
+  membershipTagline: { color: colors.textSecondary, fontSize: 13, marginTop: 2 },
+  membershipStatus: { color: colors.textMuted, fontSize: 12, marginTop: 10 },
 });
