@@ -29,6 +29,9 @@ import payments as _payments  # noqa: E402
 # AI service (Gemini via Emergent LLM Key) — Phase 3a
 import ai_service as _ai  # noqa: E402
 
+# Social service (Phase C/E/F — profile enhancements, referrals/crew, search)
+import social_service as _social  # noqa: E402
+
 # MongoDB connection
 mongo_url = os.environ['MONGO_URL']
 client = AsyncIOMotorClient(mongo_url)
@@ -78,6 +81,7 @@ class RegisterRequest(BaseModel):
     name: str
     genre: Optional[str] = None
     dating_preference: Optional[str] = None  # "Male" | "Female" | "Other" | "Everyone"
+    referred_by_code: Optional[str] = None  # Phase F — optional 3-char referral code
 
 
 class LoginRequest(BaseModel):
@@ -1025,6 +1029,14 @@ async def register(request: Request, payload: RegisterRequest):
     }
     await db.users.insert_one(user_doc)
 
+    # Phase F — auto-generate this user's referral code and link the inviter
+    try:
+        await _social.ensure_referral_code(user_id, payload.name)
+        if payload.referred_by_code:
+            await _social.link_referral(user_id, payload.referred_by_code)
+    except Exception as e:
+        logger.warning(f"Referral setup failed for {user_id}: {e}")
+
     # Create bare profile with genre from register payload
     await db.profiles.insert_one({
         "user_id": user_id,
@@ -1371,6 +1383,7 @@ async def discover(
     query: Dict[str, Any] = {
         "user_id": {"$nin": list(exclude_ids)},
         "onboarding_complete": True,
+        "in_trailer": {"$ne": True},  # Phase C — respect Go-to-Trailer
     }
 
     if min_age is not None or max_age is not None:
@@ -2167,6 +2180,7 @@ async def get_my_subscription(current: User = Depends(get_current_user)):
 app.include_router(api_router)
 app.include_router(_payments.router, prefix="/api")
 app.include_router(_ai.router, prefix="/api")
+app.include_router(_social.router, prefix="/api")
 
 app.add_middleware(
     CORSMiddleware,
@@ -2211,6 +2225,12 @@ async def on_startup():
         await db.reel_ai_sessions.create_index([("user_id", 1), ("updated_at", -1)])
         await db.reel_ai_sessions.create_index("session_id", unique=True)
         await db.reel_ai_messages.create_index([("session_id", 1), ("created_at", 1)])
+        # Phase C/E/F social indexes
+        await db.users.create_index("referral_code", unique=True, sparse=True)
+        await db.crew_tags.create_index([("a_user_id", 1), ("b_user_id", 1)], unique=True)
+        await db.crew_tags.create_index("b_user_id")
+        await db.profile_views.create_index([("viewer_id", 1), ("viewed_id", 1)], unique=True)
+        await db.profile_views.create_index([("viewed_id", 1), ("viewed_at", -1)])
     except Exception as e:
         logger.warning(f"Index creation warning (non-fatal): {e}")
 
@@ -2219,6 +2239,12 @@ async def on_startup():
         await _payments.bootstrap()
     except Exception as e:
         logger.warning(f"Stripe bootstrap warning (non-fatal, will retry on next restart): {e}")
+
+    # Phase C/E/F — backfill referral codes and social counters
+    try:
+        await _social.bootstrap_social()
+    except Exception as e:
+        logger.warning(f"Social bootstrap warning: {e}")
 
     logger.info("Reel Connection API started and seeded.")
 

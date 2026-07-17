@@ -7,7 +7,9 @@ import {
   Platform,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from "react-native";
@@ -20,6 +22,16 @@ import IntentBadge from "../../src/components/IntentBadge";
 import { CONNECTION_INTENTS, intentMeta } from "../../src/intents";
 import { useAuth } from "../../src/auth";
 import { colors, radius, spacing, typography } from "../../src/theme";
+
+// Types for Phase C/F endpoints
+type Referral = {
+  referral_code: string;
+  completed_referrals: number;
+  toward_next_free_month: number;
+  referrals_needed: number;
+  free_month_credits: number;
+};
+type QuoteOfDay = { intent: string; quote: string; author: string };
 
 const TIER_COLORS: Record<string, string> = {
   FREE: "#8A8C94",
@@ -38,6 +50,13 @@ export default function Me() {
   const { user, logout } = useAuth();
   const [profile, setProfile] = useState<Profile | null>(null);
   const [sub, setSub] = useState<SubscriptionSummary | null>(null);
+  const [referral, setReferral] = useState<Referral | null>(null);
+  const [quoteOfDay, setQuoteOfDay] = useState<QuoteOfDay | null>(null);
+  const [interestCount, setInterestCount] = useState<number | null>(null);
+  const [quoteText, setQuoteText] = useState("");
+  const [quoteAuthor, setQuoteAuthor] = useState("");
+  const [savingQuote, setSavingQuote] = useState(false);
+  const [inTrailer, setInTrailer] = useState(false);
   const [loading, setLoading] = useState(true);
 
   useFocusEffect(
@@ -45,12 +64,21 @@ export default function Me() {
       (async () => {
         setLoading(true);
         try {
-          const [profRes, subRes] = await Promise.all([
+          const [profRes, subRes, refRes, qodRes, icRes] = await Promise.all([
             api.get("/profile/me"),
             api.get<SubscriptionSummary>("/subscription/me").catch(() => null),
+            api.get<Referral>("/referrals/me").catch(() => null),
+            api.get<QuoteOfDay>("/quote-of-the-day").catch(() => null),
+            api.get<{ count: number }>("/me/interest-count").catch(() => null),
           ]);
           setProfile(profRes.data);
           if (subRes && (subRes as any).data) setSub((subRes as any).data);
+          if (refRes && (refRes as any).data) setReferral((refRes as any).data);
+          if (qodRes && (qodRes as any).data) setQuoteOfDay((qodRes as any).data);
+          if (icRes && (icRes as any).data) setInterestCount((icRes as any).data.count);
+          setQuoteText(profRes.data?.favorite_quote || "");
+          setQuoteAuthor(profRes.data?.favorite_quote_author || "");
+          setInTrailer(!!profRes.data?.in_trailer);
         } catch (e) {
           console.error("Profile load failed", e);
         } finally {
@@ -59,6 +87,53 @@ export default function Me() {
       })();
     }, [])
   );
+
+  const saveFavoriteQuote = async () => {
+    setSavingQuote(true);
+    try {
+      await api.patch("/me/favorite-quote", {
+        favorite_quote: quoteText || null,
+        favorite_quote_author: quoteAuthor || null,
+      });
+    } catch (e: any) {
+      Alert.alert("Couldn't save quote", e?.response?.data?.detail || "Try again.");
+    } finally {
+      setSavingQuote(false);
+    }
+  };
+
+  const toggleTrailer = async () => {
+    const next = !inTrailer;
+    const confirm = next
+      ? "Go to Trailer? You'll be removed from the Agency. Existing chats stay open."
+      : "Come back to the Agency?";
+    const doIt = async () => {
+      try {
+        await api.patch("/me/trailer", { in_trailer: next });
+        setInTrailer(next);
+      } catch (e: any) {
+        Alert.alert("Couldn't update", e?.response?.data?.detail || "Try again.");
+      }
+    };
+    if (Platform.OS === "web") {
+      if (window.confirm(confirm)) doIt();
+    } else {
+      Alert.alert(next ? "Go to Trailer?" : "Return to Agency?", confirm, [
+        { text: "Cancel", style: "cancel" },
+        { text: next ? "Go" : "Come back", onPress: doIt },
+      ]);
+    }
+  };
+
+  const copyReferral = () => {
+    if (!referral) return;
+    if (Platform.OS === "web" && typeof navigator !== "undefined" && (navigator as any).clipboard) {
+      (navigator as any).clipboard.writeText(referral.referral_code);
+      Alert.alert("Copied", `Your referral code ${referral.referral_code} is on the clipboard`);
+    } else {
+      Alert.alert("Your referral code", referral.referral_code);
+    }
+  };
 
   const photo = profile?.photos?.[0]?.data || profile?.photos?.[0]?.url;
 
@@ -224,6 +299,109 @@ export default function Me() {
                   </Text>
                 ) : null}
               </TouchableOpacity>
+            </View>
+
+            {/* Quote of the Day (Phase C) — intent-driven */}
+            {quoteOfDay ? (
+              <View style={styles.section}>
+                <Text style={typography.label}>Quote of the day</Text>
+                <View style={styles.quoteCard}>
+                  <Text style={styles.quoteText}>{`"${quoteOfDay.quote}"`}</Text>
+                  <Text style={styles.quoteAuthor}>— {quoteOfDay.author}</Text>
+                </View>
+              </View>
+            ) : null}
+
+            {/* Referral / Crew Code (Phase F) */}
+            {referral ? (
+              <View style={styles.section}>
+                <Text style={typography.label}>Your referral code</Text>
+                <TouchableOpacity
+                  testID="me-copy-referral"
+                  onPress={copyReferral}
+                  activeOpacity={0.85}
+                  style={styles.referralCard}
+                >
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.referralCode}>{referral.referral_code}</Text>
+                    <Text style={styles.referralSub}>
+                      {referral.completed_referrals} referral{referral.completed_referrals === 1 ? "" : "s"} · {referral.referrals_needed} more for a free month
+                      {referral.free_month_credits > 0 ? `  ·  ${referral.free_month_credits} month${referral.free_month_credits === 1 ? "" : "s"} banked` : ""}
+                    </Text>
+                  </View>
+                  <Ionicons name="copy-outline" size={18} color={colors.accent} />
+                </TouchableOpacity>
+                <Text style={styles.helperText}>
+                  Anyone who signs up with your code is auto-tagged as crew.
+                </Text>
+              </View>
+            ) : null}
+
+            {/* Interest count (Phase C) */}
+            {interestCount !== null ? (
+              <View style={styles.section}>
+                <Text style={typography.label}>{`On someone's call sheet`}</Text>
+                <View style={styles.statCard}>
+                  <Text style={styles.statNumber}>{interestCount}</Text>
+                <Text style={styles.statLabel}>
+                  {interestCount === 1 ? "person has" : "people have"} you on their Call Sheet
+                </Text>
+                </View>
+                <Text style={styles.helperText}>
+                  {`We show the count only — names stay private until they message you.`}
+                </Text>
+              </View>
+            ) : null}
+
+            {/* Favorite entertainment quote (Phase C) */}
+            <View style={styles.section}>
+              <Text style={typography.label}>Your favorite entertainment quote</Text>
+              <Text style={styles.helperText}>A line from a film, song, or someone in the industry.</Text>
+              <TextInput
+                testID="me-quote-input"
+                value={quoteText}
+                onChangeText={setQuoteText}
+                placeholder={'"Here\'s looking at you, kid."'}
+                placeholderTextColor={colors.textMuted}
+                multiline
+                maxLength={500}
+                style={styles.quoteInput}
+              />
+              <TextInput
+                testID="me-quote-author-input"
+                value={quoteAuthor}
+                onChangeText={setQuoteAuthor}
+                placeholder="Who said it? (e.g. Casablanca, 1942)"
+                placeholderTextColor={colors.textMuted}
+                maxLength={100}
+                style={[styles.quoteInput, { minHeight: 44 }]}
+              />
+              <TouchableOpacity
+                testID="me-save-quote"
+                onPress={saveFavoriteQuote}
+                disabled={savingQuote}
+                style={[styles.smallBtn, savingQuote && { opacity: 0.5 }]}
+              >
+                <Text style={styles.smallBtnText}>{savingQuote ? "Saving…" : "Save quote"}</Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* Go to Trailer (Phase C) */}
+            <View style={styles.section}>
+              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+                <View style={{ flex: 1 }}>
+                  <Text style={typography.label}>Go to Trailer</Text>
+                  <Text style={[styles.helperText, { marginTop: 2 }]}>
+                    Hide yourself from the Agency. Existing chats stay open — you just stop showing up in discovery.
+                  </Text>
+                </View>
+                <Switch
+                  testID="me-trailer-switch"
+                  value={inTrailer}
+                  onValueChange={toggleTrailer}
+                  trackColor={{ true: colors.accent, false: colors.border }}
+                />
+              </View>
             </View>
 
             {profile.roles?.length ? (
@@ -407,4 +585,62 @@ const styles = StyleSheet.create({
   membershipRole: { color: colors.textMuted, fontSize: 12, fontWeight: "600", letterSpacing: 1 },
   membershipTagline: { color: colors.textSecondary, fontSize: 13, marginTop: 2 },
   membershipStatus: { color: colors.textMuted, fontSize: 12, marginTop: 10 },
+  quoteCard: {
+    marginTop: spacing.sm,
+    padding: spacing.md,
+    borderRadius: radius.md,
+    borderLeftWidth: 3,
+    borderLeftColor: colors.accent,
+    backgroundColor: colors.surface,
+  },
+  quoteText: { color: colors.textPrimary, fontSize: 15, lineHeight: 22, fontStyle: "italic" },
+  quoteAuthor: { color: colors.accent, fontSize: 12, marginTop: 6, fontWeight: "600", letterSpacing: 0.5 },
+  referralCard: {
+    marginTop: spacing.sm,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.md,
+    padding: spacing.md,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.accentBorder,
+    backgroundColor: colors.surface,
+  },
+  referralCode: { color: colors.textPrimary, fontSize: 22, fontWeight: "900", letterSpacing: 2, fontStyle: "italic" },
+  referralSub: { color: colors.textMuted, fontSize: 12, marginTop: 4 },
+  statCard: {
+    marginTop: spacing.sm,
+    padding: spacing.md,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    alignItems: "center",
+  },
+  statNumber: { color: colors.accent, fontSize: 40, fontWeight: "900" },
+  statLabel: { color: colors.textSecondary, fontSize: 13, marginTop: 4, textAlign: "center" },
+  helperText: { color: colors.textMuted, fontSize: 12, marginTop: 4 },
+  quoteInput: {
+    marginTop: spacing.sm,
+    minHeight: 60,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    color: colors.textPrimary,
+    backgroundColor: colors.surface,
+    fontSize: 15,
+  },
+  smallBtn: {
+    alignSelf: "flex-start",
+    marginTop: spacing.sm,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: colors.accent,
+    backgroundColor: `${colors.accent}22`,
+  },
+  smallBtnText: { color: colors.accent, fontSize: 13, fontWeight: "700" },
 });
