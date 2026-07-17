@@ -26,6 +26,9 @@ load_dotenv(ROOT_DIR / '.env', override=True)
 # Payments module (Stripe subscription billing) — Phase 2
 import payments as _payments  # noqa: E402
 
+# AI service (Gemini via Emergent LLM Key) — Phase 3a
+import ai_service as _ai  # noqa: E402
+
 # MongoDB connection
 mongo_url = os.environ['MONGO_URL']
 client = AsyncIOMotorClient(mongo_url)
@@ -2163,6 +2166,7 @@ async def get_my_subscription(current: User = Depends(get_current_user)):
 # Include the router in the main app
 app.include_router(api_router)
 app.include_router(_payments.router, prefix="/api")
+app.include_router(_ai.router, prefix="/api")
 
 app.add_middleware(
     CORSMiddleware,
@@ -2203,6 +2207,10 @@ async def on_startup():
         await db.subscriptions.create_index("user_id")
         await db.subscriptions.create_index([("user_id", 1), ("status", 1)])
         await db.subscriptions.create_index("stripe_subscription_id")
+        # AI session indexes
+        await db.reel_ai_sessions.create_index([("user_id", 1), ("updated_at", -1)])
+        await db.reel_ai_sessions.create_index("session_id", unique=True)
+        await db.reel_ai_messages.create_index([("session_id", 1), ("created_at", 1)])
     except Exception as e:
         logger.warning(f"Index creation warning (non-fatal): {e}")
 

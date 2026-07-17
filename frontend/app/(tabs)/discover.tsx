@@ -22,6 +22,7 @@ import Button from "../../src/components/Button";
 import { colors, radius, spacing, typography } from "../../src/theme";
 import { CONNECTION_INTENTS, DATING_SERIOUSNESS, needsSeriousness } from "../../src/intents";
 import IntentBadge from "../../src/components/IntentBadge";
+import ReelAiFab from "../../src/components/ReelAiFab";
 
 type FilterState = {
   min_age?: number;
@@ -530,6 +531,7 @@ export default function Discover() {
           </View>
         </View>
       </Modal>
+      <ReelAiFab onPress={() => router.push("/reel-ai")} bottom={92} />
     </SafeAreaView>
   );
 }

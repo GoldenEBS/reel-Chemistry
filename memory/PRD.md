@@ -76,6 +76,28 @@ Live in 6 states (state-level restriction). City is free-text inside the state.
 ## AI Integrations (LIVE)
 - `POST /api/photos/verify` — REAL Gemini Vision verification (gemini-3.5-flash via EMERGENT_LLM_KEY / emergentintegrations). Face photos must clearly show a human face; body photos need 3/4+ body; non-human images rejected with reason. Frontend (onboarding gallery step) shows "Verifying…" overlay, green check badge on pass, removes photo + Alert(reason) on fail; type re-tag triggers re-verify with revert on fail. NOTE: user's own GEMINI_API_KEY (in backend/.env) is dead — Google 403 "project denied access" — do not switch back to it.
 
+## AI Features (Phase 3-prep — added June 2026)
+
+Powered by **Gemini 3.5 Flash** via `emergentintegrations` + `EMERGENT_LLM_KEY` (already in `.env`). AI is intentionally **hidden** — there's no toggle to disable it; features are just embedded.
+
+### Feature A — Personalized icebreakers
+- `GET /api/matches/{match_id}/icebreakers` — auth; returns 3 openers personalized to both users' profiles (roles, industries, intent, prompt answers). Falls back to safe generics on AI failure. Rendered as tap-to-send chips on empty chat.
+
+### Feature F — Moderator co-pilot (backend only — plumbed for Phase 3 dashboard)
+- `POST /api/moderation/classify` — MOD/OWNER only; returns `{classification: safe|borderline|toxic, confidence, reason, recommended_action: allow|flag|block}`
+- `POST /api/moderation/draft-response` — MOD/OWNER only; drafts a policy-appropriate mod reply
+- `POST /api/moderation/summarize` — MOD/OWNER only; summarizes long threads into 4-6 rule-relevant bullets
+
+### Feature G — Reel AI companion (user-facing, streaming-capable)
+- **Movie-clapboard FAB** ("RC" monogram in a slate + clapper stripes) — floating bottom-right on Agency + Rehearsal tabs
+- `/reel-ai` screen — chat UI with session drawer, starter prompts, auto-titled sessions, delete
+- `POST /api/reel-ai/sessions` create · `GET /api/reel-ai/sessions` list · `GET /api/reel-ai/sessions/{id}/messages` · `DELETE` session · `POST /api/reel-ai/chat` one turn
+- Multi-turn context preserved via a digest priming pass (last 20 turns) so old sessions cost only 1 extra API call to resume
+- SDK currently supports non-streaming only (no `stream_message` export in the installed version); UI shows "Reel AI is thinking…" indicator. If a future SDK adds streaming, the endpoint can be upgraded to SSE without changing the response contract.
+
+### Tests (Phase 3-prep)
+- `/app/backend/tests/test_phase3a_ai.py` — 11/11 passing: icebreaker returns 3 openers, 404 on unknown match, unauth rejected, safe/toxic classify, non-mod rejected on moderation, draft/summarize, full companion lifecycle (create → chat × 2 → read → delete), empty-message rejection, cross-user isolation.
+
 ## Membership / Pricing System (Phase 2 — Stripe live in test mode June 2026)
 
 **Stripe integration is fully wired.** Real subscription checkout, Customer Portal,

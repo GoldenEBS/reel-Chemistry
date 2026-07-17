@@ -29,6 +29,7 @@ export default function ChatScreen() {
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
   const [match, setMatch] = useState<MatchSummary | null>(null);
+  const [icebreakers, setIcebreakers] = useState<string[] | null>(null);
   const listRef = useRef<FlatList>(null);
 
   const loadMessages = useCallback(async () => {
@@ -42,6 +43,30 @@ export default function ChatScreen() {
       setLoading(false);
     }
   }, [matchId]);
+
+  // Fetch AI-generated icebreakers exactly once, when a real match exists and
+  // the conversation is empty. If the AI call fails, the endpoint returns a
+  // fallback set so we always render something.
+  useEffect(() => {
+    if (!matchId) return;
+    if (loading) return;
+    if (messages.length > 0) return;
+    if (icebreakers !== null) return;
+    (async () => {
+      try {
+        const { data } = await api.get<{ icebreakers: string[] }>(
+          `/matches/${matchId}/icebreakers`
+        );
+        setIcebreakers(data.icebreakers || []);
+      } catch {
+        setIcebreakers([
+          "What are you shooting this week?",
+          "What's your dream project right now?",
+          "Coffee, energy drinks, or just vibes?",
+        ]);
+      }
+    })();
+  }, [matchId, loading, messages.length, icebreakers]);
 
   useEffect(() => {
     (async () => {
@@ -153,11 +178,29 @@ export default function ChatScreen() {
               );
             }}
             ListEmptyComponent={
-              <View style={{ alignItems: "center", padding: spacing.xxl }}>
-                <Ionicons name="chatbubbles-outline" size={40} color={colors.textDim} />
-                <Text style={[typography.body, { color: colors.textMuted, marginTop: spacing.sm, textAlign: "center" }]}>
-                  Say hello. Ask about their latest shoot.
+              <View style={{ alignItems: "center", padding: spacing.lg, gap: spacing.md }}>
+                <Ionicons name="chatbubbles-outline" size={36} color={colors.textDim} />
+                <Text style={[typography.body, { color: colors.textMuted, textAlign: "center" }]}>
+                  Say hello — here are three openers based on their profile.
                 </Text>
+                {icebreakers === null ? (
+                  <ActivityIndicator color={colors.accent} />
+                ) : (
+                  <View style={{ gap: spacing.sm, alignSelf: "stretch" }}>
+                    {icebreakers.map((ib, i) => (
+                      <TouchableOpacity
+                        key={i}
+                        testID={`chat-icebreaker-${i}`}
+                        activeOpacity={0.8}
+                        onPress={() => setInput(ib)}
+                        style={styles.icebreakerChip}
+                      >
+                        <Ionicons name="sparkles-outline" size={14} color={colors.accent} />
+                        <Text style={styles.icebreakerText}>{ib}</Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                )}
               </View>
             }
           />
@@ -251,4 +294,16 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  icebreakerChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+  },
+  icebreakerText: { color: colors.textPrimary, fontSize: 13, flex: 1, lineHeight: 18 },
 });
