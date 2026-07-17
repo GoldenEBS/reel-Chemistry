@@ -1,76 +1,43 @@
-"""Transactional email sender (Gmail SMTP).
+"""Transactional email sender (Resend).
 
-Keeps the SMTP wire-up in one place so route modules can just call
-`send_email(...)` without knowing whether we're using Gmail, SendGrid,
-Resend, etc. Right now we authenticate against Gmail with an App
-Password sourced from `.env`.
-
-We run the blocking `smtplib` call in a thread so FastAPI's event loop
-stays responsive. At <100 emails/day this is more than sufficient; if we
-outgrow it we can drop in `aiosmtplib` (async) without changing callers.
+Uses Resend's HTTPS API (https://resend.com/docs) rather than SMTP so we
+don't depend on any workspace-level SMTP relay settings. Callers use
+`send_email(...)` and don't need to know we're on Resend — if we ever
+switch providers again, only this module changes.
 """
 from __future__ import annotations
 
-import asyncio
 import logging
 import os
 import re
-import smtplib
-from email.mime.multipart import MIMEMultipart
-from email.mime.text import MIMEText
 from typing import Optional
 
+import httpx
+
 logger = logging.getLogger("reel_connection")
+
+RESEND_URL = "https://api.resend.com/emails"
 
 
 def _config():
     return {
-        "host": os.environ.get("SMTP_HOST", "smtp.gmail.com"),
-        "port": int(os.environ.get("SMTP_PORT", "587")),
-        "user": os.environ.get("SMTP_USER", "").strip(),
-        # App Passwords are commonly copied with spaces (e.g. "beku xmfa unvu
-        # hrbh") — Gmail accepts either form but be defensive and strip them.
-        "password": (os.environ.get("SMTP_PASSWORD") or "").replace(" ", ""),
+        "api_key": (os.environ.get("RESEND_API_KEY") or "").strip(),
         "from_name": os.environ.get("EMAIL_FROM_NAME", "Reel Chemistry"),
+        # Default to Resend's shared sandbox address so signups work
+        # immediately after the API key is set. Later, once the customer
+        # verifies a domain in Resend, switch to hello@theirdomain.
         "from_address": (
-            os.environ.get("EMAIL_FROM_ADDRESS")
-            or os.environ.get("SMTP_USER")
-            or ""
+            os.environ.get("EMAIL_FROM_ADDRESS", "onboarding@resend.dev")
         ).strip(),
     }
 
 
 def is_configured() -> bool:
-    c = _config()
-    return bool(c["user"] and c["password"] and c["from_address"])
+    return bool(_config()["api_key"])
 
 
 def _strip_html(html: str) -> str:
     return re.sub(r"<[^>]+>", "", html).strip()
-
-
-def _send_sync(to: str, subject: str, html: str, text: str) -> None:
-    c = _config()
-    if not is_configured():
-        raise RuntimeError("SMTP is not configured — missing SMTP_USER or SMTP_PASSWORD")
-
-    msg = MIMEMultipart("alternative")
-    msg["From"] = f'{c["from_name"]} <{c["from_address"]}>'
-    msg["To"] = to
-    msg["Subject"] = subject
-    msg["Reply-To"] = c["from_address"]
-
-    # Order matters: plain text FIRST, HTML SECOND. Clients prefer the last
-    # matching type so HTML wins where available.
-    msg.attach(MIMEText(text, "plain", "utf-8"))
-    msg.attach(MIMEText(html, "html", "utf-8"))
-
-    with smtplib.SMTP(c["host"], c["port"], timeout=15) as smtp:
-        smtp.ehlo()
-        smtp.starttls()
-        smtp.ehlo()
-        smtp.login(c["user"], c["password"])
-        smtp.send_message(msg)
 
 
 async def send_email(
@@ -79,22 +46,54 @@ async def send_email(
     html: str,
     text: Optional[str] = None,
 ) -> bool:
-    """Send a single email. Returns True on success, False on failure — never
-    raises so callers can degrade gracefully (the record is already saved to
-    the DB by the time we send)."""
-    plain = text if text is not None else _strip_html(html)
+    """Send a single email via Resend. Returns True on success, False on
+    failure — never raises so callers can degrade gracefully."""
+    c = _config()
+    if not c["api_key"]:
+        logger.warning("Resend not configured — skipping email to %s", to)
+        return False
+
+    payload = {
+        "from": f'{c["from_name"]} <{c["from_address"]}>',
+        "to": [to],
+        "subject": subject,
+        "html": html,
+        "text": text or _strip_html(html),
+    }
     try:
-        await asyncio.to_thread(_send_sync, to, subject, html, plain)
-        logger.info("Email sent to=%s subject=%s", to, subject)
-        return True
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            resp = await client.post(
+                RESEND_URL,
+                headers={
+                    "Authorization": f'Bearer {c["api_key"]}',
+                    "Content-Type": "application/json",
+                },
+                json=payload,
+            )
+        if resp.status_code >= 200 and resp.status_code < 300:
+            eid = ""
+            try:
+                eid = resp.json().get("id", "")
+            except Exception:
+                pass
+            logger.info("Email sent via Resend to=%s subject=%r id=%s", to, subject, eid)
+            return True
+        logger.error(
+            "Resend send failed status=%s to=%s subject=%r body=%s",
+            resp.status_code,
+            to,
+            subject,
+            resp.text[:500],
+        )
+        return False
     except Exception as e:
-        logger.error("Email send failed to=%s subject=%s err=%s", to, subject, e)
+        logger.error("Resend send raised: to=%s subject=%r err=%s", to, subject, e)
         return False
 
 
 # ---- Templates ---------------------------------------------------------
-# HTML is deliberately inline-styled — most email clients strip <style>
-# blocks. Palette matches the Reel Chemistry brand (crimson red on cream).
+# Same brand-red-on-cream template as before, inline-styled so email
+# clients that strip <style> blocks still render it correctly.
 
 
 def waitlist_confirmation_html(name: Optional[str], position: int, cap: int) -> str:
