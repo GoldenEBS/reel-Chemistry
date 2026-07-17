@@ -20,7 +20,7 @@ import Button from "../src/components/Button";
 import Chip from "../src/components/Chip";
 import Input from "../src/components/Input";
 import { CONNECTION_INTENTS, DATING_SERIOUSNESS, needsSeriousness } from "../src/intents";
-import { api } from "../src/api";
+import { api, storage } from "../src/api";
 import { useAuth } from "../src/auth";
 import { colors, radius, spacing, typography } from "../src/theme";
 
@@ -47,6 +47,36 @@ export default function Onboarding() {
   const { refresh } = useAuth();
   const [step, setStep] = useState(0);
   const [loading, setLoading] = useState(false);
+
+  // Escape-hatch for the "stuck user" bug: a returning user with a stale
+  // session lands here with no way to log in as anyone else. This handler
+  // clears the token and routes them to /login, where they can also access
+  // /welcome (Create/Sign in) via the header link.
+  const switchAccount = async () => {
+    const doSwitch = async () => {
+      try {
+        await storage.clearToken();
+      } catch {}
+      try {
+        await refresh();
+      } catch {}
+      router.replace("/login");
+    };
+    if (Platform.OS === "web") {
+      if (window.confirm("Sign out and log in with a different account?")) {
+        doSwitch();
+      }
+    } else {
+      Alert.alert(
+        "Switch account?",
+        "You'll be signed out and taken to the login screen.",
+        [
+          { text: "Cancel", style: "cancel" },
+          { text: "Sign out", onPress: doSwitch },
+        ]
+      );
+    }
+  };
 
   const [name, setName] = useState("");
   const [realName, setRealName] = useState("");
@@ -300,6 +330,18 @@ export default function Onboarding() {
           </View>
           <Text style={styles.stepLabel}>{step + 1}/{totalSteps}</Text>
         </View>
+
+        {/* Escape hatch: a stuck / returning user can log in as a different
+            account. Kept small and inconspicuous so it doesn't compete with
+            the onboarding CTA. */}
+        <TouchableOpacity
+          testID="onboarding-switch-account-btn"
+          onPress={switchAccount}
+          style={styles.switchLink}
+        >
+          <Ionicons name="log-out-outline" size={12} color={colors.textMuted} />
+          <Text style={styles.switchLinkText}>Not you? Log in with a different account</Text>
+        </TouchableOpacity>
 
         <ScrollView
           contentContainerStyle={styles.scroll}
@@ -597,7 +639,7 @@ export default function Onboarding() {
                 );
               })()}
               <Text style={[typography.body, { color: colors.textMuted, marginTop: spacing.md }]}>
-                You'll see creatives from your city. Refine roles, industries, and intent anytime from the Discover filters.
+                {`You'll see creatives from your city. Refine roles, industries, and intent anytime from the Discover filters.`}
               </Text>
             </StepWrapper>
           )}
@@ -810,5 +852,18 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
     padding: spacing.lg,
+  },
+  switchLink: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    alignSelf: "center",
+    paddingHorizontal: spacing.md,
+    paddingVertical: 4,
+  },
+  switchLinkText: {
+    color: colors.textMuted,
+    fontSize: 11,
+    textDecorationLine: "underline",
   },
 });
