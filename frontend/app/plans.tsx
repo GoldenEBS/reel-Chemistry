@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  Linking,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -9,7 +11,7 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import { api, GrandfatherTracker, MembershipTier, PlansResponse, SubscriptionSummary, TierFeatureMatrix } from "../src/api";
@@ -59,9 +61,11 @@ function money(v: number | null | undefined): string {
 
 export default function PlansScreen() {
   const router = useRouter();
+  const params = useLocalSearchParams<{ checkout?: string; session_id?: string }>();
   const [data, setData] = useState<PlansResponse | null>(null);
   const [sub, setSub] = useState<SubscriptionSummary | null>(null);
   const [loading, setLoading] = useState(true);
+  const [busyTier, setBusyTier] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -83,13 +87,73 @@ export default function PlansScreen() {
     load();
   }, [load]);
 
+  // Handle Stripe redirect back with ?checkout=success|cancelled
+  useEffect(() => {
+    if (params.checkout === "success") {
+      Alert.alert(
+        "Welcome aboard!",
+        "Your subscription is being activated. Give it a moment — your new tier will appear here shortly."
+      );
+      // Poll subscription/me for up to 20s so the user sees their new state
+      let tries = 0;
+      const t = setInterval(async () => {
+        tries += 1;
+        try {
+          const { data: s } = await api.get<SubscriptionSummary>("/subscription/me");
+          if (s && s.subscription_status === "active" && s.membership_tier !== "FREE") {
+            setSub(s);
+            clearInterval(t);
+          }
+        } catch {}
+        if (tries >= 10) clearInterval(t);
+      }, 2000);
+      // Clean the URL so the alert doesn't re-fire on next render
+      router.setParams({ checkout: undefined, session_id: undefined } as any);
+      return () => clearInterval(t);
+    }
+    if (params.checkout === "cancelled") {
+      Alert.alert("Checkout cancelled", "You can restart the flow any time from this page.");
+      router.setParams({ checkout: undefined } as any);
+    }
+  }, [params.checkout, params.session_id, router]);
+
   const currentTier = sub?.membership_tier ?? "FREE";
 
-  const notifyPhase2 = (tier: MembershipTier, interval: "monthly" | "annual") => {
-    Alert.alert(
-      "Payments coming soon",
-      `Stripe checkout for ${TIER_TITLES[tier]} (${interval}) is wired up in the next release. Your locked-in price will be captured the moment you subscribe — grandfather seats are reserved on activation, not on card entry.`
-    );
+  // Kick off Stripe Checkout for the selected tier + interval
+  const startCheckout = async (tier: MembershipTier, interval: "monthly" | "annual") => {
+    if (tier === "FREE") return;
+    setBusyTier(`${tier}-${interval}`);
+    try {
+      const { data: res } = await api.post<{ url: string; session_id: string }>(
+        "/checkout/session",
+        { tier, interval }
+      );
+      if (Platform.OS === "web") {
+        // On web, replace the current tab so back-button returns here
+        window.location.href = res.url;
+      } else {
+        await Linking.openURL(res.url);
+      }
+    } catch (e: any) {
+      const detail = e?.response?.data?.detail || e?.message || "Failed to start checkout.";
+      Alert.alert("Checkout error", String(detail));
+    } finally {
+      setBusyTier(null);
+    }
+  };
+
+  const openPortal = async () => {
+    setBusyTier("portal");
+    try {
+      const { data: res } = await api.post<{ url: string }>("/portal/session");
+      if (Platform.OS === "web") window.location.href = res.url;
+      else await Linking.openURL(res.url);
+    } catch (e: any) {
+      const detail = e?.response?.data?.detail || e?.message || "Failed to open portal.";
+      Alert.alert("Portal error", String(detail));
+    } finally {
+      setBusyTier(null);
+    }
   };
 
   if (loading || !data) {
@@ -153,6 +217,36 @@ export default function PlansScreen() {
               {sub.subscription_status !== "inactive" && sub.membership_tier !== "FREE"
                 ? `  ·  ${sub.subscription_status.replace("_", " ")}`
                 : ""}
+            </Text>
+          </View>
+        ) : null}
+
+        {/* Manage subscription button — shown to anyone with a Stripe customer */}
+        {sub?.has_stripe_customer ? (
+          <View style={{ paddingHorizontal: spacing.lg, marginBottom: spacing.md }}>
+            <Button
+              label={busyTier === "portal" ? "Opening portal…" : "Manage subscription"}
+              variant="secondary"
+              fullWidth
+              testID="plans-open-portal"
+              onPress={openPortal}
+            />
+          </View>
+        ) : null}
+
+        {/* Lapse warning ribbons */}
+        {sub?.lapse?.account_locked ? (
+          <View style={[styles.lapseBanner, { borderColor: "#E5484D" }]}>
+            <Ionicons name="lock-closed" size={18} color="#E5484D" />
+            <Text style={[styles.lapseText, { color: "#E5484D" }]}>
+              Your account is locked due to a 6+ month lapse. Restore access by resubscribing below.
+            </Text>
+          </View>
+        ) : sub?.lapse?.msg_visibility_locked ? (
+          <View style={[styles.lapseBanner, { borderColor: colors.accent }]}>
+            <Ionicons name="mail-unread" size={18} color={colors.accent} />
+            <Text style={[styles.lapseText, { color: colors.accent }]}>
+              {`You've been inactive 4+ months — incoming messages are hidden until you resubscribe.`}
             </Text>
           </View>
         ) : null}
@@ -251,8 +345,9 @@ export default function PlansScreen() {
                 remaining: null,
               },
             ]}
-            onPickMonthly={() => notifyPhase2("PLUS", "monthly")}
-            onPickAnnual={() => notifyPhase2("PLUS", "annual")}
+            busyKey={busyTier}
+            onPickMonthly={() => startCheckout("PLUS", "monthly")}
+            onPickAnnual={() => startCheckout("PLUS", "annual")}
           />
           <TierCard
             tier="PREMIUM"
@@ -260,8 +355,9 @@ export default function PlansScreen() {
             annual={239.88}
             features={data.tier_features}
             isCurrent={currentTier === "PREMIUM"}
-            onPickMonthly={() => notifyPhase2("PREMIUM", "monthly")}
-            onPickAnnual={() => notifyPhase2("PREMIUM", "annual")}
+            busyKey={busyTier}
+            onPickMonthly={() => startCheckout("PREMIUM", "monthly")}
+            onPickAnnual={() => startCheckout("PREMIUM", "annual")}
           />
         </View>
 
@@ -291,10 +387,14 @@ function TierCard(props: {
   standardMonthly?: number;
   standardAnnual?: number;
   grandfatherLines?: { label: string; price: string; remaining: number | null | undefined }[];
+  busyKey?: string | null;
 }) {
-  const { tier, monthly, annual, features, isCurrent, highlightNote } = props;
+  const { tier, monthly, annual, features, isCurrent, highlightNote, busyKey } = props;
   const tierColor = TIER_COLORS[tier];
   const f = features[tier];
+  const monthlyBusy = busyKey === `${tier}-monthly`;
+  const annualBusy = busyKey === `${tier}-annual`;
+  const anyBusy = !!busyKey;
 
   return (
     <View style={[styles.card, { borderColor: isCurrent ? tierColor : colors.border }]}>
@@ -409,15 +509,27 @@ function TierCard(props: {
         ) : (
           <>
             <Button
-              label={`Subscribe monthly · $${monthly.toFixed(2).replace(/\.00$/, "")}/mo`}
+              label={
+                monthlyBusy
+                  ? "Opening Stripe…"
+                  : isCurrent
+                    ? "Manage on Stripe →"
+                    : `Subscribe monthly · $${monthly.toFixed(2).replace(/\.00$/, "")}/mo`
+              }
               fullWidth
+              disabled={anyBusy}
               onPress={props.onPickMonthly}
               testID={`plans-${tier.toLowerCase()}-monthly`}
             />
             <Button
-              label={`Go annual · $${annual.toFixed(2).replace(/\.00$/, "")}/yr`}
+              label={
+                annualBusy
+                  ? "Opening Stripe…"
+                  : `Go annual · $${annual.toFixed(2).replace(/\.00$/, "")}/yr`
+              }
               variant="secondary"
               fullWidth
+              disabled={anyBusy}
               onPress={props.onPickAnnual}
               testID={`plans-${tier.toLowerCase()}-annual`}
             />
@@ -554,4 +666,16 @@ const styles = StyleSheet.create({
     textAlign: "center",
     marginTop: spacing.md,
   },
+  lapseBanner: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 10,
+    marginHorizontal: spacing.lg,
+    marginBottom: spacing.md,
+    padding: spacing.md,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    backgroundColor: colors.surface,
+  },
+  lapseText: { flex: 1, fontSize: 13, lineHeight: 18, fontWeight: "600" },
 });

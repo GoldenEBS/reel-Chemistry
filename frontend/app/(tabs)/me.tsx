@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Alert,
   Image,
+  Linking,
   Platform,
   ScrollView,
   StyleSheet,
@@ -150,7 +151,28 @@ export default function Me() {
 
             {/* Membership card — links to full plans page */}
             <View style={styles.section}>
-              <Text style={typography.label}>Membership</Text>
+              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+                <Text style={typography.label}>Membership</Text>
+                {sub?.has_stripe_customer ? (
+                  <TouchableOpacity
+                    testID="me-open-portal"
+                    onPress={async () => {
+                      try {
+                        const { data } = await api.post<{ url: string }>("/portal/session");
+                        if (Platform.OS === "web") window.location.href = data.url;
+                        else Linking.openURL(data.url);
+                      } catch (e: any) {
+                        const d = e?.response?.data?.detail || "Try again.";
+                        Alert.alert("Couldn't open portal", String(d));
+                      }
+                    }}
+                  >
+                    <Text style={{ color: colors.accent, fontSize: 12, fontWeight: "700", letterSpacing: 1 }}>
+                      MANAGE →
+                    </Text>
+                  </TouchableOpacity>
+                ) : null}
+              </View>
               <TouchableOpacity
                 testID="me-membership-card"
                 activeOpacity={0.85}
@@ -183,6 +205,9 @@ export default function Me() {
                 {sub?.subscription_status && sub.subscription_status !== "inactive" ? (
                   <Text style={styles.membershipStatus}>
                     Status: {sub.subscription_status.replace("_", " ")}
+                    {sub.subscription?.grandfather_group && sub.subscription?.locked_in_price_cents
+                      ? ` · Locked at $${(sub.subscription.locked_in_price_cents / 100).toFixed(2)}`
+                      : ""}
                   </Text>
                 ) : (
                   <Text style={styles.membershipStatus}>
@@ -191,6 +216,13 @@ export default function Me() {
                       : "Tap to view all tiers"}
                   </Text>
                 )}
+                {sub?.lapse?.msg_visibility_locked || sub?.lapse?.account_locked ? (
+                  <Text style={[styles.membershipStatus, { color: "#E5484D", fontWeight: "700", marginTop: 4 }]}>
+                    {sub.lapse.account_locked
+                      ? "⚠ Account locked (6+ month lapse) — resubscribe to unlock"
+                      : "⚠ Incoming messages hidden (4+ month lapse)"}
+                  </Text>
+                ) : null}
               </TouchableOpacity>
             </View>
 

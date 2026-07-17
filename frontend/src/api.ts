@@ -119,6 +119,12 @@ export type SubscriptionSummary = {
   subscription_status: SubscriptionStatus;
   effective_access_tier: MembershipTier;
   subscription: Record<string, any> | null;
+  has_stripe_customer?: boolean;
+  lapse?: {
+    msg_visibility_locked: boolean;
+    account_locked: boolean;
+    days_since_lapse: number;
+  };
 };
 
 export type MatchSummary = {

@@ -21,7 +21,10 @@ from emergentintegrations.llm.chat import LlmChat, UserMessage, ImageContent
 
 
 ROOT_DIR = Path(__file__).parent
-load_dotenv(ROOT_DIR / '.env')
+load_dotenv(ROOT_DIR / '.env', override=True)
+
+# Payments module (Stripe subscription billing) — Phase 2
+import payments as _payments  # noqa: E402
 
 # MongoDB connection
 mongo_url = os.environ['MONGO_URL']
@@ -2124,7 +2127,7 @@ async def get_my_subscription(current: User = Depends(get_current_user)):
     pricing survives frontend refreshes)."""
     user_doc = await db.users.find_one(
         {"user_id": current.user_id},
-        {"_id": 0, "role": 1, "membership_tier": 1, "subscription_status": 1}
+        {"_id": 0, "role": 1, "membership_tier": 1, "subscription_status": 1, "stripe_customer_id": 1}
     ) or {}
     sub_doc = await db.subscriptions.find_one(
         {"user_id": current.user_id, "status": {"$in": ["active", "trialing", "past_due"]}},
@@ -2144,17 +2147,22 @@ async def get_my_subscription(current: User = Depends(get_current_user)):
     else:
         effective_access_tier = "FREE"
 
+    lapse = await _payments.compute_lapse_status(current.user_id)
+
     return {
         "role": role_val,
         "membership_tier": effective_tier,
         "subscription_status": status_val,
         "effective_access_tier": effective_access_tier,
         "subscription": sub_doc,
+        "has_stripe_customer": bool(user_doc.get("stripe_customer_id")),
+        "lapse": lapse,
     }
 
 
 # Include the router in the main app
 app.include_router(api_router)
+app.include_router(_payments.router, prefix="/api")
 
 app.add_middleware(
     CORSMiddleware,
@@ -2194,8 +2202,16 @@ async def on_startup():
         await db.grandfather_pricing_tracker.create_index("group_name", unique=True)
         await db.subscriptions.create_index("user_id")
         await db.subscriptions.create_index([("user_id", 1), ("status", 1)])
+        await db.subscriptions.create_index("stripe_subscription_id")
     except Exception as e:
         logger.warning(f"Index creation warning (non-fatal): {e}")
+
+    # Phase 2 — bootstrap Stripe products/prices (safe to re-run)
+    try:
+        await _payments.bootstrap()
+    except Exception as e:
+        logger.warning(f"Stripe bootstrap warning (non-fatal, will retry on next restart): {e}")
+
     logger.info("Reel Connection API started and seeded.")
 
 

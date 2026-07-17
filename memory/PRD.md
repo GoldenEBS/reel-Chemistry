@@ -76,6 +76,89 @@ Live in 6 states (state-level restriction). City is free-text inside the state.
 ## AI Integrations (LIVE)
 - `POST /api/photos/verify` — REAL Gemini Vision verification (gemini-3.5-flash via EMERGENT_LLM_KEY / emergentintegrations). Face photos must clearly show a human face; body photos need 3/4+ body; non-human images rejected with reason. Frontend (onboarding gallery step) shows "Verifying…" overlay, green check badge on pass, removes photo + Alert(reason) on fail; type re-tag triggers re-verify with revert on fail. NOTE: user's own GEMINI_API_KEY (in backend/.env) is dead — Google 403 "project denied access" — do not switch back to it.
 
+## Membership / Pricing System (Phase 2 — Stripe live in test mode June 2026)
+
+**Stripe integration is fully wired.** Real subscription checkout, Customer Portal,
+and webhooks are working end-to-end in Stripe test mode.
+
+### Stripe products / prices (bootstrapped automatically on startup)
+On every backend startup, `payments.bootstrap()` uses Stripe `lookup_key`s to
+find-or-create the 8 recurring prices and stores each `stripe_price_id` on the
+corresponding `membership_plans` document. Safe to re-run any time.
+
+| lookup_key | Tier | Interval | Amount |
+| --- | --- | --- | --- |
+| reel_plus_founding500_mo | PLUS (grandfather 1) | month | $7.99 |
+| reel_plus_founding500_yr | PLUS (grandfather 1) | year | $95.88 |
+| reel_plus_second500_mo | PLUS (grandfather 2) | month | $8.99 |
+| reel_plus_second500_yr | PLUS (grandfather 2) | year | $107.88 |
+| reel_plus_std_mo | PLUS (standard) | month | $9.99 |
+| reel_plus_std_yr | PLUS (standard) | year | $119.88 |
+| reel_premium_mo | PREMIUM | month | $19.99 |
+| reel_premium_yr | PREMIUM | year | $239.88 |
+
+### Endpoints (Phase 2)
+- `POST /api/checkout/session` — auth; body: `{tier: "PLUS"|"PREMIUM", interval: "monthly"|"annual"}`.
+  For PLUS: server cascades price to FOUNDING_500 → SECOND_500 → STANDARD based on live seat
+  availability. Returns Stripe Checkout `url` + `session_id`.
+- `POST /api/portal/session` — auth; opens Stripe Customer Portal for the user.
+- `POST /api/webhook/stripe` — receives Stripe events. Signature is verified when
+  `STRIPE_WEBHOOK_SECRET` env is set; otherwise (dev) payload is trusted.
+
+### Webhook state machine (single source of truth for subscription state)
+- `checkout.session.completed` → creates local `subscriptions` row (`seat_reserved=false`),
+  flips user tier + status, snapshots preserved-Plus data on upgrade→Premium
+- `invoice.paid` / `invoice.payment_succeeded` → atomically claims a grandfather
+  seat (`_claim_grandfather_seat` with `find_one_and_update` guard on capacity),
+  sets `seat_reserved=true`, `plus_signup_sequence_number`, resets `missed_payment_count`
+- `invoice.payment_failed` → `status=past_due`, `missed_payment_count += 1`; at
+  ≥3 → grandfather forfeited (`locked_in_price_type=forfeited_grandfather`)
+- `customer.subscription.updated` → detects price changes (Portal upgrades/downgrades),
+  updates tier + billing_interval + locked_in_price accordingly
+- `customer.subscription.deleted` → user reverts to FREE, grandfather forfeited
+  if grandfathered, `last_lapse_start_at=now`
+
+### Plus↔Premium upgrade rules (per Q3 spec)
+Enforced in Checkout session metadata (`preserve_grandfather`, `preserve_grandfather_mode`):
+- **Plus grandfather → Premium ANNUAL**: `paused_premium_annual` — grandfather held for first year (`premium_annual_first_year_ends_at`)
+- **Plus grandfather → Premium MONTHLY (direct)**: `at_risk_premium_monthly` — 3 missed payments forfeits
+- Any cancel/lapse: grandfather forfeited (Owner can manually restore via Mongo — Phase 3 will surface an admin endpoint)
+
+### Lapse-tier lockouts (per Q3 spec)
+Computed on the fly in `compute_lapse_status(user_id)` based on `last_lapse_start_at`:
+- **4 months** → `msg_visibility_locked=true` (Phase 3 will use this to hide incoming DMs)
+- **6 months** → `account_locked=true` (Phase 3 will use this to gate login)
+- Owners/Moderators bypass all lockouts (staff bypass)
+
+### Subscription document schema
+```
+{
+  user_id, stripe_customer_id, stripe_subscription_id, stripe_price_id,
+  plan_id, membership_tier, billing_interval,
+  locked_in_price_cents, locked_in_price_type: "grandfathered" | "standard" | "forfeited_grandfather",
+  grandfather_group, plus_signup_sequence_number,
+  grandfather_status: "active" | "paused_premium_annual" | "at_risk_premium_monthly" | "forfeited" | "n/a",
+  preserved_plus_snapshot: {...},  # set on Plus→Premium upgrade
+  premium_annual_first_year_ends_at,
+  status, missed_payment_count, last_missed_payment_at,
+  started_at, renews_at, cancelled_at, lapsed_at, last_lapse_start_at, last_paid_at,
+  seat_reserved,
+}
+```
+
+### Frontend
+- `/plans` — Subscribe buttons redirect to real Stripe Checkout URL, "Manage subscription"
+  opens Customer Portal, Lapse banners shown at top when applicable, success/cancel
+  redirects handled via `?checkout=success|cancelled` query params (polls
+  `/subscription/me` for up to 20s after success to reflect the newly-active tier)
+- Me tab Membership card — "MANAGE →" link opens Portal, shows locked-in price when active,
+  shows lapse warnings
+
+### Tests (Phase 2)
+- `/app/backend/tests/test_phase2_stripe.py` — 8 passing tests covering Stripe catalog
+  bootstrap, checkout cascade (Plus→Founding, Premium→standard), auth, and the full
+  webhook state machine (activate, forfeit-on-3-fails, revert-to-FREE-on-delete)
+
 ## Membership / Pricing System (Phase 1 — added June 2026)
 
 **Tiers**: `FREE` · `PLUS` · `PREMIUM` — every user has a `membership_tier` and `subscription_status`
@@ -129,7 +212,7 @@ bypass), No thanks → route to profile.
 - Google OAuth works on web preview only (no mobile deep-link scheme)
 
 ## Deferred (Future)
-- **Phase 2 — Stripe subscriptions**: 6 SKUs (grandfather founding/second/standard × monthly/annual + Premium × 2), atomic grandfather ledger increment on activation, `locked_in_price` stored on subscription, webhook handling (`checkout.session.completed`, `invoice.paid/payment_failed`, `customer.subscription.*`), upgrade/downgrade/cancel with Plus↔Premium rules (paused grandfather only on Premium **annual** for the first year; missed 3 monthly payments forfeits grandfather; 4-mo lapse hides incoming messages; 6-mo lapse locks account)
-- **Phase 3 — Moderator dashboard + Chat rooms + Industry Mixer tab**: chat room CRUD (mod/owner only), statuses draft/scheduled/open/closed/cancelled, categories (Free Community Mixer, Plus Role-Specific, Premium Expert, Premium Opportunity, Intent-Specific), capacity + intent gating, moderator dashboard, Industry Mixer 5th tab (AI-generated pretend couples via Gemini Nano Banana, moderator event-art override)
+- **Phase 3 — Moderator dashboard + Chat rooms + Industry Mixer tab**: chat room CRUD (mod/owner only), statuses draft/scheduled/open/closed/cancelled, categories (Free Community Mixer, Plus Role-Specific, Premium Expert, Premium Opportunity, Intent-Specific), capacity + intent gating, moderator dashboard, Industry Mixer 5th tab (AI-generated pretend couples via Gemini Nano Banana, moderator event-art override), owner-only "restore grandfather" admin endpoint, hook up 4-month DM hiding + 6-month account-lock enforcement to real gates
+- Stripe webhook signature verification (set `STRIPE_WEBHOOK_SECRET` env var; endpoint at `/api/webhook/stripe` is already public via ingress)
 - Native video chat once Rehearsal unlock triggers
 - AI compatibility scoring on role/industry overlap
