@@ -177,7 +177,7 @@ export default function TermsScreen() {
           </P>
           <P>
             You may request a data export or complete deletion at any time by
-            emailing privacy@reelconnection.app. Deletion requests are honored
+            emailing privacy@reelchemistry.app. Deletion requests are honored
             within 30 days.
           </P>
         </Section>
@@ -213,9 +213,9 @@ export default function TermsScreen() {
 
         <Section title="15. Contact">
           <P>
-            Support: support@reelconnection.app{"\n"}
-            Privacy / data requests: privacy@reelconnection.app{"\n"}
-            Trust & safety: trust@reelconnection.app
+            Support: support@reelchemistry.app{"\n"}
+            Privacy / data requests: privacy@reelchemistry.app{"\n"}
+            Trust & safety: trust@reelchemistry.app
           </P>
         </Section>
 

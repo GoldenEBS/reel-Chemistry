@@ -172,7 +172,7 @@ export default function Discover() {
       {/* Header */}
       <View style={styles.header}>
         <View>
-          <Text style={[typography.label, { color: colors.accent }]}>REEL · CONNECTION</Text>
+          <Text style={[typography.label, { color: colors.accent }]}>REEL · CHEMISTRY</Text>
           <Text style={typography.h2}>The Agency</Text>
         </View>
         <TouchableOpacity

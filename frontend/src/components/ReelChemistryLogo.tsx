@@ -1,31 +1,27 @@
 import React from "react";
-import { StyleSheet, Text, View, ViewStyle } from "react-native";
+import { Image, StyleSheet, Text, View, ViewStyle } from "react-native";
 import { colors } from "../theme";
 
 /**
- * Reel Chemistry wordmark logo.
+ * Reel Chemistry wordmark logo (text + emblem variants).
  *
- * Text-only fallback logo that matches the visual language of the branded
- * hero images (crimson-red highlight, cream lettering) without shipping
- * a raster asset. Used anywhere in the app that needs a small mark:
- *   - login/register headers
- *   - terms of service header
- *   - moderator dashboards, email templates
- *
- * The full branded hero image (with the heart-and-reel emblem + skyline)
- * lives at /assets/landing/ and is used on the welcome screen.
+ * The heart-and-reel emblem is the master brand mark, rendered from a PNG
+ * asset so it stays visually consistent with the hero landing artwork.
  *
  * Variants:
- *   - "full"      (default) — mark + wordmark stacked
- *   - "mark"      — just the "R·C" monogram square
- *   - "wordmark"  — text-only "REEL CHEMISTRY" lockup (no monogram)
+ *   - "full"      (default) — emblem + REEL / CHEMISTRY wordmark stacked
+ *   - "mark"      — just the emblem (no text) for headers, nav bars, etc.
+ *   - "wordmark"  — text-only lockup for email/footer/legal contexts
  */
 type Props = {
   size?: number;
   variant?: "full" | "mark" | "wordmark";
-  tint?: string; // override for light-mode
+  tint?: string; // wordmark text color override for light-mode
   style?: ViewStyle;
 };
+
+// Emblem's native aspect ratio (from the source PNG: 503 x 437)
+const EMBLEM_ASPECT = 503 / 437;
 
 export default function ReelChemistryLogo({
   size = 96,
@@ -36,39 +32,23 @@ export default function ReelChemistryLogo({
   const primary = tint || colors.textPrimary;
   const accent = colors.accent;
 
-  const monogramSize = variant === "mark" ? size : size * 0.5;
-  const wordmarkSize = size * 0.24;
+  // For the emblem, treat `size` as the HEIGHT so the widths match visually
+  // whether it's used in a horizontal nav row or stacked above a wordmark.
+  const emblemHeight = variant === "mark" ? size : size * 0.55;
+  const emblemWidth = emblemHeight * EMBLEM_ASPECT;
+  const wordmarkSize = size * 0.22;
 
-  const monogram = (
-    <View
-      style={[
-        styles.monogram,
-        {
-          width: monogramSize,
-          height: monogramSize,
-          borderRadius: monogramSize * 0.22,
-          borderColor: accent,
-        },
-      ]}
-    >
-      <Text
-        style={{
-          color: primary,
-          fontSize: monogramSize * 0.42,
-          fontWeight: "900",
-          letterSpacing: monogramSize * 0.02,
-          fontStyle: "italic",
-        }}
-      >
-        R
-        <Text style={{ color: accent }}>·</Text>
-        C
-      </Text>
-    </View>
+  const emblem = (
+    <Image
+      source={require("../../assets/reel-chemistry-emblem-256.png")}
+      style={{ width: emblemWidth, height: emblemHeight }}
+      resizeMode="contain"
+      accessibilityLabel="Reel Chemistry"
+    />
   );
 
   if (variant === "mark") {
-    return <View style={style}>{monogram}</View>;
+    return <View style={style}>{emblem}</View>;
   }
 
   const wordmark = (
@@ -119,18 +99,15 @@ export default function ReelChemistryLogo({
   }
 
   return (
-    <View style={[{ alignItems: "center", gap: size * 0.14 }, style]}>
-      {monogram}
+    <View style={[styles.stack, { gap: size * 0.12 }, style]}>
+      {emblem}
       {wordmark}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  monogram: {
-    borderWidth: 2,
-    backgroundColor: colors.background,
+  stack: {
     alignItems: "center",
-    justifyContent: "center",
   },
 });

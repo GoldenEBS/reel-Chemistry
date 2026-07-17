@@ -1,16 +1,14 @@
 import React from "react";
-import { StyleSheet, Text, TouchableOpacity, View, ViewStyle } from "react-native";
-import { colors } from "../theme";
+import { Image, StyleSheet, TouchableOpacity, ViewStyle } from "react-native";
 
 /**
- * Reel AI floating action button — a small movie clapboard/slate with the "RC"
- * monogram in the body. Rendered with pure View primitives (no SVG dep).
+ * Reel AI floating action button.
  *
- * The clapboard is composed of:
- *   - a `clapperTop` row of diagonal stripes (the hinged arm that "claps")
- *   - a `slateBody` rectangle with the RC monogram centered
- * Both sit inside a circular pressable that anchors bottom-right on the parent
- * screen (positioning is up to the caller — pass `style` to override).
+ * Uses the official Reel Chemistry emblem (red heart with film reel) as the
+ * button face. The emblem sits inside a soft cream chip so the red pops on
+ * the app's dark theme — visually consistent with the marketing hero art.
+ *
+ * Positioning is absolute bottom-right by default; pass `style` to override.
  */
 
 type Props = {
@@ -22,52 +20,34 @@ type Props = {
   testID?: string;
 };
 
-export default function ReelAiFab({ onPress, size = 60, bottom = 24, right = 20, style, testID }: Props) {
-  const s = size;
-  // Inside the circular button, the slate itself is ~72% of the button size
-  const slateW = Math.round(s * 0.66);
-  const slateH = Math.round(s * 0.5);
-  const clapperH = Math.round(slateH * 0.32);
-  const bodyH = slateH - clapperH;
-  // 5 diagonal stripes across the clapper
-  const stripeCount = 5;
-  const stripeW = slateW / stripeCount;
-
+export default function ReelAiFab({
+  onPress,
+  size = 60,
+  bottom = 24,
+  right = 20,
+  style,
+  testID,
+}: Props) {
   return (
     <TouchableOpacity
       testID={testID || "reel-ai-fab"}
       onPress={onPress}
-      activeOpacity={0.75}
+      activeOpacity={0.8}
       accessibilityLabel="Open Reel AI"
       accessibilityRole="button"
       style={[
         styles.container,
-        { width: s, height: s, borderRadius: s / 2, bottom, right },
+        { width: size, height: size, borderRadius: size / 2, bottom, right },
         style,
       ]}
     >
-      {/* Slate */}
-      <View style={{ width: slateW, height: slateH, transform: [{ rotate: "-6deg" }] }}>
-        {/* Clapper top */}
-        <View style={[styles.clapperTop, { height: clapperH }]}>
-          {Array.from({ length: stripeCount }).map((_, i) => (
-            <View
-              key={i}
-              style={{
-                width: stripeW,
-                height: "100%",
-                backgroundColor: i % 2 === 0 ? "#F5EFE1" : "#171719",
-                // Skew the seam so each stripe reads like a diagonal
-                transform: [{ skewX: "-20deg" }],
-              }}
-            />
-          ))}
-        </View>
-        {/* Body with RC monogram */}
-        <View style={[styles.slateBody, { height: bodyH }]}>
-          <Text style={styles.monogram}>RC</Text>
-        </View>
-      </View>
+      <Image
+        source={require("../../assets/reel-chemistry-emblem-256.png")}
+        // Fill ~78% of the button so there's a cream ring around the emblem.
+        // resizeMode="contain" preserves the emblem's aspect ratio (~1.15:1)
+        style={{ width: size * 0.78, height: size * 0.78 }}
+        resizeMode="contain"
+      />
     </TouchableOpacity>
   );
 }
@@ -77,39 +57,17 @@ const styles = StyleSheet.create({
     position: "absolute",
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: colors.accent,
-    // Rich accent-orange with a subtle inner ring so it reads as a "camera"
-    // button, not a chat bubble
+    // Cream chip so the red emblem pops on the dark app background —
+    // matches the visual language of the hero landing artwork.
+    backgroundColor: "#F5EFE1",
     shadowColor: "#000",
     shadowOffset: { width: 0, height: 6 },
     shadowOpacity: 0.35,
     shadowRadius: 10,
     elevation: 8,
-    borderWidth: 2,
-    borderColor: "rgba(255,255,255,0.14)",
+    borderWidth: 1.5,
+    // Subtle red ring pulls the eye toward the CTA and reinforces the brand
+    borderColor: "rgba(220, 38, 38, 0.35)",
     zIndex: 999,
-  },
-  clapperTop: {
-    flexDirection: "row",
-    overflow: "hidden",
-    backgroundColor: "#0f0f10",
-    borderTopLeftRadius: 3,
-    borderTopRightRadius: 3,
-  },
-  slateBody: {
-    backgroundColor: "#171719",
-    alignItems: "center",
-    justifyContent: "center",
-    borderBottomLeftRadius: 3,
-    borderBottomRightRadius: 3,
-    borderTopWidth: 1,
-    borderTopColor: "rgba(245,239,225,0.35)",
-  },
-  monogram: {
-    color: "#F5EFE1",
-    fontSize: 14,
-    fontWeight: "900",
-    letterSpacing: 1.2,
-    fontStyle: "italic",
   },
 });
