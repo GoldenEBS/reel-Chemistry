@@ -16,6 +16,12 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, EmailStr
 
 from deps import db
+from email_service import (
+    is_configured as email_is_configured,
+    send_email,
+    waitlist_confirmation_html,
+    waitlist_confirmation_text,
+)
 
 router = APIRouter()
 logger = logging.getLogger("reel_connection")
@@ -38,19 +44,22 @@ class WaitlistSignupOut(BaseModel):
     email: str
 
 
-async def _send_waitlist_email(email: str, position: int, total: int) -> bool:
-    """MOCKED: log the intended email payload. Swap for SendGrid/Resend/etc.
-    Returns True if the send succeeded (or was queued)."""
-    logger.info(
-        "[MOCKED EMAIL] to=%s subject='You're #%d on the Reel Chemistry waitlist' "
-        "body='Thanks for joining! You're number %d of %d. We'll email you the "
-        "moment the app goes live.'",
-        email,
-        position,
-        position,
-        WAITLIST_CAP,
-    )
-    return True
+async def _send_waitlist_email(
+    email: str, name: Optional[str], position: int
+) -> bool:
+    """Send the "you're on the list" confirmation via SMTP (Gmail)."""
+    if not email_is_configured():
+        logger.warning(
+            "[EMAIL NOT CONFIGURED] Skipping waitlist email to=%s position=%d — "
+            "set SMTP_USER/SMTP_PASSWORD in backend/.env",
+            email,
+            position,
+        )
+        return False
+    subject = f"You're #{position} on the Reel Chemistry waitlist"
+    html = waitlist_confirmation_html(name, position, WAITLIST_CAP)
+    text = waitlist_confirmation_text(name, position, WAITLIST_CAP)
+    return await send_email(email, subject, html, text)
 
 
 @router.post("/waitlist/signup", response_model=WaitlistSignupOut)
@@ -99,9 +108,9 @@ async def waitlist_signup(payload: WaitlistSignupIn):
         "created_at": now,
     })
 
-    # Best-effort thank-you email (mocked for now)
+    # Best-effort thank-you email via Gmail SMTP
     try:
-        await _send_waitlist_email(email, position, WAITLIST_CAP)
+        await _send_waitlist_email(email, payload.name, position)
     except Exception as e:
         logger.warning("Waitlist email send failed for %s: %s", email, e)
 
