@@ -765,10 +765,10 @@ const styles = StyleSheet.create({
     overflow: "hidden",
     backgroundColor: colors.surface,
   },
-  // Body photos need vertical room for a 3/4 or full-body shot — double the
-  // typical aspect ratio so the user actually has space to frame it.
+  // Body photos need vertical room for a 3/4 or full-body shot. Keep the
+  // same width as the standard cell so the grid stays orderly — only the
+  // vertical dimension doubles.
   photoCellBody: {
-    width: "64%",
     aspectRatio: 3 / 8,  // 2x the vertical space of a standard 3/4 cell
   },
   intentLockNote: {
