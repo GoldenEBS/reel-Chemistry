@@ -28,7 +28,7 @@ def owner_token():
     """OWNER user has full mod access + is party to a real match already."""
     r = requests.post(
         f"{BASE}/api/auth/login",
-        json={"email": "uitest_1783682806@reelconnection.app", "password": "Test1234"},
+        json={"email": "uitest_1783682806@reelchemistry.app", "password": "Test1234"},
         timeout=10,
     )
     assert r.status_code == 200
@@ -44,7 +44,7 @@ def owner_match_id(owner_token):
     async def go():
         c = AsyncIOMotorClient(os.environ["MONGO_URL"])
         d = c[os.environ["DB_NAME"]]
-        u = await d.users.find_one({"email": "uitest_1783682806@reelconnection.app"})
+        u = await d.users.find_one({"email": "uitest_1783682806@reelchemistry.app"})
         m = await d.matches.find_one(
             {"$or": [{"user1_id": u["user_id"]}, {"user2_id": u["user_id"]}]}
         )
@@ -121,7 +121,7 @@ class TestModeration:
         reg = requests.post(
             f"{BASE}/api/auth/register",
             json={
-                "email": f"aitest_{suffix}@reelconnection.app",
+                "email": f"aitest_{suffix}@reelchemistry.app",
                 "password": "Test1234",
                 "name": f"AI test {suffix}",
             },
@@ -249,7 +249,7 @@ class TestReelAiCompanion:
         u1 = requests.post(
             f"{BASE}/api/auth/register",
             json={
-                "email": f"ai_a_{suffix}@reelconnection.app",
+                "email": f"ai_a_{suffix}@reelchemistry.app",
                 "password": "Test1234",
                 "name": "AI A",
             },
@@ -262,7 +262,7 @@ class TestReelAiCompanion:
         u2 = requests.post(
             f"{BASE}/api/auth/register",
             json={
-                "email": f"ai_b_{suffix}@reelconnection.app",
+                "email": f"ai_b_{suffix}@reelchemistry.app",
                 "password": "Test1234",
                 "name": "AI B",
             },

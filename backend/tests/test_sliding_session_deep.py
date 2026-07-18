@@ -28,7 +28,7 @@ def mongo():
 
 
 def _unique_email(tag: str) -> str:
-    return f"TEST_slide_{tag}_{int(time.time() * 1000)}@reelconnection.app"
+    return f"TEST_slide_{tag}_{int(time.time() * 1000)}@reelchemistry.app"
 
 
 def test_session_within_7_days_gets_renewed_to_30(mongo):

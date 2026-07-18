@@ -10,7 +10,7 @@ import requests
 BASE_URL = os.environ.get("EXPO_PUBLIC_BACKEND_URL", "").rstrip("/") or \
            os.environ.get("EXPO_BACKEND_URL", "").rstrip("/")
 
-OWNER_EMAIL = "uitest_1783682806@reelconnection.app"
+OWNER_EMAIL = "uitest_1783682806@reelchemistry.app"
 OWNER_PASSWORD = "Test1234"
 EXPECTED_REFERRAL_CODE = "UX068"
 
@@ -141,7 +141,7 @@ class TestCrewTagMutual:
 
     def _register(self, prefix):
         ts = int(time.time() * 1000)
-        email = f"{prefix}{ts}@reelconnection.app"
+        email = f"{prefix}{ts}@reelchemistry.app"
         r = requests.post(
             f"{BASE_URL}/api/auth/register",
             json={

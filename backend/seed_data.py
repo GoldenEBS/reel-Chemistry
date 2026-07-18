@@ -271,7 +271,7 @@ async def seed_membership_and_owner():
             })
 
     # 4. Promote configured emails to OWNER
-    default_owner_emails = ["uitest_1783682806@reelconnection.app"]
+    default_owner_emails = ["uitest_1783682806@reelchemistry.app"]
     env_emails = os.environ.get("OWNER_SEED_EMAILS", "")
     owner_emails = [
         e.strip().lower()

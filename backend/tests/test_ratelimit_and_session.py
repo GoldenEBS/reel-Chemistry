@@ -18,7 +18,7 @@ BASE_URL = os.environ.get("EXPO_PUBLIC_BACKEND_URL", "").rstrip("/")
 
 
 def _unique_email(tag: str) -> str:
-    return f"TEST_{tag}_{int(time.time() * 1000)}@reelconnection.app"
+    return f"TEST_{tag}_{int(time.time() * 1000)}@reelchemistry.app"
 
 
 @pytest.fixture(scope="module")
@@ -98,7 +98,7 @@ class TestA_NormalAuthFlow:
     def test_a3_invalid_login_still_returns_401(self, api):
         """A single wrong-credential login is 401 (not 429) — rate limit is only after many hits."""
         r = api.post(f"{BASE_URL}/api/auth/login", json={
-            "email": "definitely_not_a_user@reelconnection.app",
+            "email": "definitely_not_a_user@reelchemistry.app",
             "password": "nope"
         })
         assert r.status_code == 401, f"expected 401, got {r.status_code} — {r.text}"
@@ -146,7 +146,7 @@ class TestZ_RateLimiting:
 
     def test_z1_login_rate_limit_returns_429(self, api):
         """Login limit is 10/minute per IP — after >10 wrong attempts we should see a 429."""
-        payload = {"email": "brute_force_test@reelconnection.app", "password": "wrong"}
+        payload = {"email": "brute_force_test@reelchemistry.app", "password": "wrong"}
         statuses = []
         for _ in range(15):
             r = api.post(f"{BASE_URL}/api/auth/login", json=payload)

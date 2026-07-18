@@ -15,7 +15,7 @@ BASE = os.environ.get("EXPO_PUBLIC_BACKEND_URL", "http://localhost:8001")
 def owner_token():
     r = requests.post(
         f"{BASE}/api/auth/login",
-        json={"email": "uitest_1783682806@reelconnection.app", "password": "Test1234"},
+        json={"email": "uitest_1783682806@reelchemistry.app", "password": "Test1234"},
         timeout=10,
     )
     assert r.status_code == 200, f"seed owner login failed: {r.text}"
@@ -213,7 +213,7 @@ def _reset_owner_intent(intent: str):
     async def go():
         c = AsyncIOMotorClient(os.environ["MONGO_URL"])
         db = c[os.environ["DB_NAME"]]
-        user = await db.users.find_one({"email": "uitest_1783682806@reelconnection.app"})
+        user = await db.users.find_one({"email": "uitest_1783682806@reelchemistry.app"})
         if not user:
             return
         await db.profiles.update_one(

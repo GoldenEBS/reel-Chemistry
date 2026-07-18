@@ -24,7 +24,7 @@ stripe.api_key = os.environ["STRIPE_API_KEY"]
 def owner_token():
     r = requests.post(
         f"{BASE}/api/auth/login",
-        json={"email": "uitest_1783682806@reelconnection.app", "password": "Test1234"},
+        json={"email": "uitest_1783682806@reelchemistry.app", "password": "Test1234"},
         timeout=10,
     )
     assert r.status_code == 200
@@ -36,7 +36,7 @@ def fresh_user_token():
     """Register a brand-new user for full lifecycle tests so we don't pollute
     the OWNER account (which is a real UI test seed)."""
     suffix = str(int(time.time()))[-6:]
-    email = f"phase2pytest_{suffix}@reelconnection.app"
+    email = f"phase2pytest_{suffix}@reelchemistry.app"
     r = requests.post(
         f"{BASE}/api/auth/register",
         json={"email": email, "password": "Test1234", "name": f"Phase2 {suffix}"},

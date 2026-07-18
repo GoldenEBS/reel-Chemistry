@@ -24,7 +24,7 @@ class TestHealth:
         assert response.status_code == 200
         data = response.json()
         assert "service" in data
-        assert data["service"] == "Reel Connection API"
+        assert data["service"] == "Reel Chemistry API"
         assert data["status"] == "ok"
 
 

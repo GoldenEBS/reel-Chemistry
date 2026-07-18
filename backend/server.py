@@ -36,6 +36,7 @@ from routes import (
     reference as reference_routes,
     safety as safety_routes,
     waitlist as waitlist_routes,
+    docs as docs_routes,
 )
 from seed_data import seed_database
 
@@ -70,6 +71,7 @@ for module in (
     photos_routes,
     membership_routes,
     waitlist_routes,
+    docs_routes,
 ):
     api_router.include_router(module.router)
 
